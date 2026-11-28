@@ -652,6 +652,8 @@ C_MAKE_DEF bool c_make_delete_file(const char *file_name);
 C_MAKE_DEF bool c_make_delete_directory(const char *directory_name);
 C_MAKE_DEF bool c_make_delete_directory_recursively(const char *directory_name);
 
+C_MAKE_DEF bool c_make_download_file(const char *target_file_name, const char *url);
+
 C_MAKE_DEF bool c_make_has_slash_or_backslash(const char *path);
 C_MAKE_DEF CMakeString c_make_get_environment_variable(CMakeMemory *memory, const char *variable_name);
 C_MAKE_DEF const char *c_make_find_program_with_memory(CMakeMemory *memory, const char *program_name);
@@ -4187,6 +4189,25 @@ c_make_delete_directory_recursively(const char *directory_name)
 }
 
 C_MAKE_DEF bool
+c_make_download_file(const char *target_file_name, const char *url)
+{
+#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
+    const char *curl = c_make_get_executable("curl_executable", "curl.exe");
+#else
+    const char *curl = c_make_get_executable("curl_executable", "curl");
+#endif
+
+    if (!curl)
+    {
+        return false;
+    }
+
+    CMakeCommand cmd = { 0, 0, 0 };
+    c_make_command_append(&cmd, curl, "-fL", "-o", target_file_name, url);
+    return c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0));
+}
+
+C_MAKE_DEF bool
 c_make_has_slash_or_backslash(const char *path)
 {
     if (path)
@@ -6266,6 +6287,7 @@ int main(int argument_count, char **arguments)
 #    define delete_file c_make_delete_file
 #    define delete_directory c_make_delete_directory
 #    define delete_directory_recursively c_make_delete_directory_recursively
+#    define download_file c_make_download_file
 #    define has_slash_or_backslash c_make_has_slash_or_backslash
 #    define get_environment_variable c_make_get_environment_variable
 #    define find_program c_make_find_program
