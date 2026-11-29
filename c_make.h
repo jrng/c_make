@@ -304,6 +304,7 @@ typedef struct CMakeCommand
 typedef struct CMakeRunOptions
 {
     bool no_reset;
+    const char *working_directory;
     CMakeString *stdout_str;
     CMakeString *stderr_str;
     CMakeMemory *memory;
@@ -2319,7 +2320,7 @@ c_make_pkg_config_find_package(const char *name)
         CMakeCommand command = { 0, 0, 0 };
         c_make_command_append(&command, pkg_config, "--cflags", name);
 
-        if (c_make_process_wait(c_make_command_run(&command, false, &pkg_config_stdout, 0, temp_memory.memory)))
+        if (c_make_process_wait(c_make_command_run(&command, false, 0, &pkg_config_stdout, 0, temp_memory.memory)))
         {
             CMakeString compiler_flags = c_make_string_trim(c_make_string_split_left(&pkg_config_stdout, '\n'));
             c_make_config_set(key_compiler_flags, c_make_string_to_c_string_with_memory(temp_memory.memory, compiler_flags));
@@ -2328,7 +2329,7 @@ c_make_pkg_config_find_package(const char *name)
 
         c_make_command_append(&command, pkg_config, "--libs", name);
 
-        if (c_make_process_wait(c_make_command_run(&command, false, &pkg_config_stdout, 0, temp_memory.memory)))
+        if (c_make_process_wait(c_make_command_run(&command, false, 0, &pkg_config_stdout, 0, temp_memory.memory)))
         {
             CMakeString linker_flags = c_make_string_trim(c_make_string_split_left(&pkg_config_stdout, '\n'));
             c_make_config_set(key_linker_flags, c_make_string_to_c_string_with_memory(temp_memory.memory, linker_flags));
@@ -4204,7 +4205,7 @@ c_make_download_file(const char *target_file_name, const char *url)
 
     CMakeCommand cmd = { 0, 0, 0 };
     c_make_command_append(&cmd, curl, "-fL", "-o", target_file_name, url);
-    return c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0));
+    return c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0, 0));
 }
 
 C_MAKE_DEF bool
@@ -4680,9 +4681,16 @@ c_make_command_run_with_options(CMakeCommand *command, CMakeRunOptions options)
         options.stderr_str->data  = 0;
     }
 
+    LPCWSTR working_directory = 0;
+
+    if (options.working_directory)
+    {
+        working_directory = c_make_c_string_utf8_to_utf16(temp_memory.memory, options.working_directory);
+    }
+
     PROCESS_INFORMATION process_info = { 0 };
 
-    BOOL result = CreateProcess(0, wide_command_line, 0, 0, TRUE, 0, 0, 0, &start_info, &process_info);
+    BOOL result = CreateProcess(0, wide_command_line, 0, 0, TRUE, 0, 0, working_directory, &start_info, &process_info);
 
     c_make_end_temporary_memory(temp_memory);
 
@@ -4867,6 +4875,13 @@ c_make_command_run_with_options(CMakeCommand *command, CMakeRunOptions options)
         {
             close(stderr_pipe[0]);
             dup2(stderr_pipe[1], STDERR_FILENO);
+        }
+
+        if (options.working_directory && chdir(options.working_directory))
+        {
+            CMakeString command_string = c_make_command_to_string(temp_memory.memory, *command);
+            c_make_log(CMakeLogLevelError, "[command_run.chdir] '%s' - %s: %" CMakeStringFmt "\n", options.working_directory, strerror(errno), CMakeStringArg(command_string));
+            exit(1);
         }
 
         int ret = execvp(command_line[0], command_line);
@@ -5671,7 +5686,7 @@ int main(int argument_count, char **arguments)
 
         c_make_log(CMakeLogLevelInfo, "rebuild c_make\n");
 
-        if (!c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0)))
+        if (!c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0, 0)))
         {
             c_make_rename_file(c_make_temp_file, c_make_executable_file);
         }
@@ -5679,7 +5694,7 @@ int main(int argument_count, char **arguments)
         {
             c_make_command_append(&cmd, c_make_executable_file);
             c_make_command_append_slice(&cmd, argument_count - 1, (const char **) (arguments + 1));
-            c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0));
+            c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0, 0));
         }
 
         c_make_memory_set_used(&_c_make_context.public_memory, public_used);
