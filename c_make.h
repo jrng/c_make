@@ -654,6 +654,8 @@ C_MAKE_DEF bool c_make_delete_directory(const char *directory_name);
 C_MAKE_DEF bool c_make_delete_directory_recursively(const char *directory_name);
 
 C_MAKE_DEF bool c_make_download_file(const char *target_file_name, const char *url);
+C_MAKE_DEF bool c_make_extract_archive(const char *target_directory, const char *archive);
+C_MAKE_DEF bool c_make_download_and_extract_archive(const char *target_directory, const char *archive, const char *url);
 
 C_MAKE_DEF bool c_make_has_slash_or_backslash(const char *path);
 C_MAKE_DEF CMakeString c_make_get_environment_variable(CMakeMemory *memory, const char *variable_name);
@@ -4192,6 +4194,11 @@ c_make_delete_directory_recursively(const char *directory_name)
 C_MAKE_DEF bool
 c_make_download_file(const char *target_file_name, const char *url)
 {
+    CMakeString url_string = CMakeCString(url);
+    CMakeString file_name = c_make_string_split_right_path_separator(&url_string);
+
+    c_make_log(CMakeLogLevelInfo, "download '%" CMakeStringFmt "'\n", CMakeStringArg(file_name));
+
 #if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
     const char *curl = c_make_get_executable("curl_executable", "curl.exe");
 #else
@@ -4200,12 +4207,49 @@ c_make_download_file(const char *target_file_name, const char *url)
 
     if (!curl)
     {
+        c_make_log(CMakeLogLevelError, "[download_file] could not find 'curl'; try setting curl_executable to its path\n");
         return false;
     }
 
     CMakeCommand cmd = { 0, 0, 0 };
     c_make_command_append(&cmd, curl, "-fL", "-o", target_file_name, url);
     return c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0, 0));
+}
+
+C_MAKE_DEF bool
+c_make_extract_archive(const char *target_directory, const char *archive)
+{
+    CMakeString archive_string = CMakeCString(archive);
+    CMakeString file_name = c_make_string_split_right_path_separator(&archive_string);
+
+    c_make_log(CMakeLogLevelInfo, "extract '%" CMakeStringFmt "'\n", CMakeStringArg(file_name));
+
+#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
+    const char *tar = c_make_get_executable("tar_executable", "tar.exe");
+#else
+    const char *tar = c_make_get_executable("tar_executable", "tar");
+#endif
+
+    if (!tar)
+    {
+        c_make_log(CMakeLogLevelError, "[extract_archive] could not find 'tar'; try setting tar_executable to its path\n");
+        return false;
+    }
+
+    CMakeCommand cmd = { 0, 0, 0 };
+    c_make_command_append(&cmd, tar, "-xf", archive, "-C", target_directory);
+    return c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0, 0));
+}
+
+C_MAKE_DEF bool
+c_make_download_and_extract_archive(const char *target_directory, const char *archive, const char *url)
+{
+    if (!c_make_file_exists(archive) && !c_make_download_file(archive, url))
+    {
+        return false;
+    }
+
+    return c_make_extract_archive(target_directory, archive);
 }
 
 C_MAKE_DEF bool
@@ -6303,6 +6347,8 @@ int main(int argument_count, char **arguments)
 #    define delete_directory c_make_delete_directory
 #    define delete_directory_recursively c_make_delete_directory_recursively
 #    define download_file c_make_download_file
+#    define extract_archive c_make_extract_archive
+#    define download_and_extract_archive c_make_download_and_extract_archive
 #    define has_slash_or_backslash c_make_has_slash_or_backslash
 #    define get_environment_variable c_make_get_environment_variable
 #    define find_program c_make_find_program
