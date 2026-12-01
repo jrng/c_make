@@ -657,6 +657,7 @@ C_MAKE_DEF bool c_make_download_file(const char *target_file_name, const char *u
 C_MAKE_DEF bool c_make_extract_archive(const char *target_directory, const char *archive);
 C_MAKE_DEF bool c_make_download_and_extract_archive(const char *target_directory, const char *archive, const char *url);
 
+C_MAKE_DEF bool c_make_path_is_absolute(const char *path);
 C_MAKE_DEF bool c_make_has_slash_or_backslash(const char *path);
 C_MAKE_DEF CMakeString c_make_get_environment_variable(CMakeMemory *memory, const char *variable_name);
 C_MAKE_DEF const char *c_make_find_program_with_memory(CMakeMemory *memory, const char *program_name);
@@ -4253,6 +4254,28 @@ c_make_download_and_extract_archive(const char *target_directory, const char *ar
 }
 
 C_MAKE_DEF bool
+c_make_path_is_absolute(const char *path)
+{
+    CMakeString path_str = CMakeCString(path);
+
+    if (c_make_string_starts_with(path_str, CMakeStringLiteral("/")))
+    {
+        return true;
+    }
+
+    if ((path_str.count >= 3) &&
+        (path_str.data[1] == ':') &&
+        (((path_str.data[0] >= 'a') && (path_str.data[0] <= 'z')) ||
+         ((path_str.data[0] >= 'A') && (path_str.data[0] <= 'Z'))) &&
+        ((path_str.data[2] == '\\') || (path_str.data[2] == '/')))
+    {
+        return true;
+    }
+
+    return false;
+}
+
+C_MAKE_DEF bool
 c_make_has_slash_or_backslash(const char *path)
 {
     if (path)
@@ -6349,6 +6372,7 @@ int main(int argument_count, char **arguments)
 #    define download_file c_make_download_file
 #    define extract_archive c_make_extract_archive
 #    define download_and_extract_archive c_make_download_and_extract_archive
+#    define path_is_absolute c_make_path_is_absolute
 #    define has_slash_or_backslash c_make_has_slash_or_backslash
 #    define get_environment_variable c_make_get_environment_variable
 #    define find_program c_make_find_program
