@@ -660,6 +660,7 @@ C_MAKE_DEF bool c_make_download_and_extract_archive(const char *target_directory
 C_MAKE_DEF bool c_make_path_is_absolute(const char *path);
 C_MAKE_DEF bool c_make_has_slash_or_backslash(const char *path);
 C_MAKE_DEF CMakeString c_make_get_environment_variable(CMakeMemory *memory, const char *variable_name);
+C_MAKE_DEF CMakeString c_make_get_current_working_directory(CMakeMemory *memory);
 C_MAKE_DEF const char *c_make_find_program_with_memory(CMakeMemory *memory, const char *program_name);
 C_MAKE_DEF const char *c_make_get_executable(const char *config_name, const char *fallback_executable);
 
@@ -4335,6 +4336,38 @@ c_make_get_environment_variable(CMakeMemory *memory, const char *variable_name)
     return result;
 }
 
+C_MAKE_DEF CMakeString
+c_make_get_current_working_directory(CMakeMemory *memory)
+{
+    CMakeString result = { 0, 0 };
+
+    CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(1, &memory);
+
+#if C_MAKE_PLATFORM_WINDOWS
+    DWORD buffer_size = 4096;
+    wchar_t *buffer = (wchar_t *) c_make_memory_allocate(temp_memory.memory, sizeof(wchar_t) * buffer_size);
+
+    DWORD count = GetCurrentDirectory(buffer_size, buffer);
+
+    if (count)
+    {
+        result = c_make_string_utf16_to_utf8(memory, buffer, count);
+    }
+#elif C_MAKE_PLATFORM_ANDROID || C_MAKE_PLATFORM_FREEBSD || C_MAKE_PLATFORM_LINUX || C_MAKE_PLATFORM_MACOS
+    size_t buffer_size = 4096;
+    char *buffer = (char *) c_make_memory_allocate(temp_memory.memory, buffer_size);
+
+    if (getcwd(buffer, buffer_size))
+    {
+        result = c_make_copy_string(memory, CMakeCString(buffer));
+    }
+#  endif
+
+    c_make_end_temporary_memory(temp_memory);
+
+    return result;
+}
+
 C_MAKE_DEF const char *
 c_make_find_program_with_memory(CMakeMemory *memory, const char *program_name)
 {
@@ -5634,7 +5667,7 @@ int main(int argument_count, char **arguments)
     }
     else
     {
-        executable_path = CMakeStringLiteral(".");
+        executable_path = c_make_get_current_working_directory(temp_memory.memory);
     }
 #elif C_MAKE_PLATFORM_FREEBSD
     int sysctl_name[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PATHNAME, -1 };
@@ -5648,7 +5681,7 @@ int main(int argument_count, char **arguments)
     }
     else
     {
-        executable_path = CMakeStringLiteral(".");
+        executable_path = c_make_get_current_working_directory(temp_memory.memory);
     }
 #elif C_MAKE_PLATFORM_WINDOWS
     c_make_end_temporary_memory(temp_memory);
@@ -5664,7 +5697,7 @@ int main(int argument_count, char **arguments)
     }
     else
     {
-        executable_path = CMakeStringLiteral(".");
+        executable_path = c_make_get_current_working_directory(temp_memory.memory);
     }
 #elif C_MAKE_PLATFORM_MACOS
     int ret = proc_pidpath(getpid(), executable_path.data, executable_path.count);
@@ -5676,16 +5709,14 @@ int main(int argument_count, char **arguments)
     }
     else
     {
-        executable_path = CMakeStringLiteral(".");
+        executable_path = c_make_get_current_working_directory(temp_memory.memory);
     }
 #endif
-
-    const char *source_directory = c_make_string_to_c_string_with_memory(&_c_make_context.permanent_memory, executable_path);
 
     c_make_end_temporary_memory(temp_memory);
 
     _c_make_context.build_path = build_directory;
-    _c_make_context.source_path = source_directory;
+    _c_make_context.source_path = c_make_string_to_c_string_with_memory(&_c_make_context.permanent_memory, executable_path);
 
     for (int i = 3; i < argument_count; i += 1)
     {
@@ -6375,6 +6406,7 @@ int main(int argument_count, char **arguments)
 #    define path_is_absolute c_make_path_is_absolute
 #    define has_slash_or_backslash c_make_has_slash_or_backslash
 #    define get_environment_variable c_make_get_environment_variable
+#    define get_current_working_directory c_make_get_current_working_directory
 #    define find_program c_make_find_program
 #    define find_program_with_memory c_make_find_program_with_memory
 #    define get_executable c_make_get_executable
