@@ -140,6 +140,8 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 
 #define CMakeCommandInit CMakeCLiteral(CMakeCommand) { 0, 0, 0 }
 
+#define CMakeVersionMake(major, minor, patch, build) CMakeCLiteral(CMakeVersion) { (major), (minor), (patch), (build) }
+
 #define c_make_string_formated(format, ...) c_make_string_formated_with_memory(&_c_make_context.public_memory, format, __VA_ARGS__)
 #define c_make_c_string_formated(format, ...) c_make_c_string_formated_with_memory(&_c_make_context.public_memory, format, __VA_ARGS__)
 
@@ -418,6 +420,14 @@ typedef struct CMakeContext
     const char *color_bright_white;
 } CMakeContext;
 
+typedef struct CMakeVersion
+{
+    unsigned int major;
+    unsigned int minor;
+    unsigned int patch;
+    unsigned int build;
+} CMakeVersion;
+
 typedef struct CMakeSoftwarePackage
 {
     const char *version;
@@ -576,6 +586,10 @@ C_MAKE_DEF CMakeString c_make_string_replace_all_with_memory(CMakeMemory *memory
 C_MAKE_DEF char *c_make_string_to_c_string_with_memory(CMakeMemory *memory, CMakeString str);
 
 C_MAKE_DEF bool c_make_parse_integer(CMakeString *str, int *value);
+C_MAKE_DEF bool c_make_parse_version(CMakeString *str, CMakeVersion *version);
+C_MAKE_DEF bool c_make_version_is_equal(CMakeVersion a, CMakeVersion b);
+C_MAKE_DEF bool c_make_version_is_greater(CMakeVersion a, CMakeVersion b);
+C_MAKE_DEF bool c_make_version_is_greater_or_equal(CMakeVersion a, CMakeVersion b);
 
 C_MAKE_DEF CMakePlatform c_make_get_target_platform(void);
 C_MAKE_DEF CMakeArchitecture c_make_get_target_architecture(void);
@@ -1997,6 +2011,96 @@ c_make_parse_integer(CMakeString *str, int *value)
     return true;
 }
 
+C_MAKE_DEF bool
+c_make_parse_version(CMakeString *str, CMakeVersion *version)
+{
+    CMakeString at = *str;
+
+    version->major = 0;
+    version->minor = 0;
+    version->patch = 0;
+    version->build = 0;
+
+    int major, minor, patch, build;
+
+    if (!c_make_parse_integer(&at, &major) || (major < 0))
+    {
+        return false;
+    }
+
+    version->major = (unsigned int) major;
+
+    if (c_make_string_starts_with(at, CMakeStringLiteral(".")))
+    {
+        at.count -= 1;
+        at.data  += 1;
+
+        if (!c_make_parse_integer(&at, &minor) || (minor < 0))
+        {
+            return false;
+        }
+
+        version->minor = (unsigned int) minor;
+
+        if (c_make_string_starts_with(at, CMakeStringLiteral(".")))
+        {
+            at.count -= 1;
+            at.data  += 1;
+
+            if (!c_make_parse_integer(&at, &patch) || (patch < 0))
+            {
+                return false;
+            }
+
+            version->patch = (unsigned int) patch;
+
+            if (c_make_string_starts_with(at, CMakeStringLiteral(".")))
+            {
+                at.count -= 1;
+                at.data  += 1;
+
+                if (!c_make_parse_integer(&at, &build) || (build < 0))
+                {
+                    return false;
+                }
+
+                version->build = (unsigned int) build;
+            }
+        }
+    }
+
+    *str = at;
+
+    return true;
+}
+
+C_MAKE_DEF bool
+c_make_version_is_equal(CMakeVersion a, CMakeVersion b)
+{
+    return ((a.major == b.major) &&
+            (a.minor == b.minor) &&
+            (a.patch == b.patch) &&
+            (a.build == b.build));
+}
+
+C_MAKE_DEF bool
+c_make_version_is_greater(CMakeVersion a, CMakeVersion b)
+{
+    return ((a.major > b.major) ||
+            ((a.major == b.major) && ((a.minor > b.minor) ||
+                                      ((a.minor == b.minor) && ((a.patch > b.patch) ||
+                                                                ((a.patch == b.patch) && (a.build > b.build)))))));
+}
+
+C_MAKE_DEF bool
+c_make_version_is_greater_or_equal(CMakeVersion a, CMakeVersion b)
+{
+    return ((a.major >= b.major) &&
+            (a.minor >= b.minor) &&
+            (a.patch >= b.patch) &&
+            (a.build >= b.build));
+}
+
 C_MAKE_DEF CMakePlatform
 c_make_get_target_platform(void)
 {
@@ -2358,8 +2462,8 @@ c_make_find_best_software_package(const char *directory, CMakeString prefix, CMa
 {
     CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
 
-    const char *best_version = 0;
-    int best_v0 = 0, best_v1 = 0, best_v2 = 0, best_v3 = 0;
+    const char *best_version_str = 0;
+    CMakeVersion best_version = { 0, 0, 0, 0 };
 
     CMakeDirectory *dir = c_make_directory_open(temp_memory.memory, directory);
 
@@ -2379,68 +2483,27 @@ c_make_find_best_software_package(const char *directory, CMakeString prefix, CMa
             name.count -= prefix.count;
             name.data  += prefix.count;
 
-            int v0 = 0, v1 = 0, v2 = 0, v3 = 0;
+            CMakeVersion version;
 
-            if ((name.count > 0) && c_make_parse_integer(&name, &v0))
+            if (c_make_parse_version(&name, &version) && (name.count == 0) &&
+                c_make_version_is_greater(version, best_version))
             {
-                if ((name.count > 0) && (name.data[0] == '.'))
-                {
-                    name.count -= 1;
-                    name.data  += 1;
-
-                    if ((name.count == 0) || !c_make_parse_integer(&name, &v1))
-                    {
-                        continue;
-                    }
-
-                    if ((name.count > 0) && (name.data[0] == '.'))
-                    {
-                        name.count -= 1;
-                        name.data  += 1;
-
-                        if ((name.count == 0) || !c_make_parse_integer(&name, &v2))
-                        {
-                            continue;
-                        }
-
-                        if ((name.count > 0) && (name.data[0] == '.'))
-                        {
-                            name.count -= 1;
-                            name.data  += 1;
-
-                            if ((name.count == 0) || !c_make_parse_integer(&name, &v3))
-                            {
-                                continue;
-                            }
-                        }
-                    }
-                }
-
-                if (name.count == 0)
-                {
-                    if (((v0 > best_v0) || ((v0 == best_v0) && ((v1 > best_v1) || ((v1 == best_v1) && ((v2 > best_v2) || ((v2 == best_v2) && (v3 > best_v3))))))))
-                    {
-                        best_v0 = v0;
-                        best_v1 = v1;
-                        best_v2 = v2;
-                        best_v3 = v3;
-                        best_version = c_make_string_to_c_string_with_memory(temp_memory.memory, entry->name);
-                    }
-                }
+                best_version = version;
+                best_version_str = c_make_string_to_c_string_with_memory(temp_memory.memory, entry->name);
             }
         }
 
         c_make_directory_close(dir);
     }
 
-    if (!best_version)
+    if (!best_version_str)
     {
         c_make_end_temporary_memory(temp_memory);
         return false;
     }
 
-    software_package->version = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, CMakeCString(best_version));
-    software_package->root_path = c_make_c_string_path_concat_with_memory(&_c_make_context.public_memory, directory, best_version);
+    software_package->version = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, CMakeCString(best_version_str));
+    software_package->root_path = c_make_c_string_path_concat_with_memory(&_c_make_context.public_memory, directory, best_version_str);
 
     c_make_end_temporary_memory(temp_memory);
 
@@ -2609,8 +2672,8 @@ c_make_find_windows_sdk(CMakeSoftwarePackage *windows_sdk)
 
     size_t public_used = c_make_memory_get_used(&_c_make_context.public_memory);
 
-    const char *best_version = 0;
-    int best_v0 = 0, best_v1 = 0, best_v2 = 0, best_v3 = 0;
+    const char *best_version_str = 0;
+    CMakeVersion best_version = { 0, 0, 0, 0 };
 
     WIN32_FIND_DATA entry = { 0 };
     HANDLE directory = FindFirstFile(include_path, &entry);
@@ -2621,17 +2684,14 @@ c_make_find_windows_sdk(CMakeSoftwarePackage *windows_sdk)
         {
             if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (entry.cFileName[0] != '.'))
             {
-                int v0, v1, v2, v3;
-                int ret = swscanf_s(entry.cFileName, L"%d.%d.%d.%d", &v0, &v1, &v2, &v3);
+                CMakeVersion version;
+                int ret = swscanf_s(entry.cFileName, L"%u.%u.%u.%u", &version.major, &version.minor, &version.patch, &version.build);
 
-                if ((ret == 4) && ((v0 > best_v0) || ((v0 == best_v0) && ((v1 > best_v1) || ((v1 == best_v1) && ((v2 > best_v2) || ((v2 == best_v2) && (v3 > best_v3))))))))
+                if ((ret == 4) && c_make_version_is_greater(version, best_version))
                 {
                     c_make_memory_set_used(&_c_make_context.public_memory, public_used);
-                    best_v0 = v0;
-                    best_v1 = v1;
-                    best_v2 = v2;
-                    best_v3 = v3;
-                    best_version = c_make_c_string_utf16_to_utf8(&_c_make_context.public_memory, entry.cFileName, wcslen(entry.cFileName));
+                    best_version = version;
+                    best_version_str = c_make_c_string_utf16_to_utf8(&_c_make_context.public_memory, entry.cFileName, wcslen(entry.cFileName));
                 }
             }
 
@@ -2646,13 +2706,13 @@ c_make_find_windows_sdk(CMakeSoftwarePackage *windows_sdk)
     RegCloseKey(installed_roots_key);
     c_make_end_temporary_memory(temp_memory);
 
-    if (!best_version)
+    if (!best_version_str)
     {
         return false;
     }
 
     windows_sdk->root_path = c_make_c_string_utf16_to_utf8(&_c_make_context.public_memory, windows_sdk_root_path, (root_length - 1) / 2);
-    windows_sdk->version = best_version;
+    windows_sdk->version = best_version_str;
 
     return true;
 #elif C_MAKE_PLATFORM_ANDROID || C_MAKE_PLATFORM_FREEBSD || C_MAKE_PLATFORM_LINUX || C_MAKE_PLATFORM_MACOS
@@ -6243,6 +6303,7 @@ int main(int argument_count, char **arguments)
 #    define FileTypeOther CMakeFileTypeOther
 #    define DirectoryEntry CMakeDirectoryEntry
 #    define Directory CMakeDirectory
+#    define Version CMakeVersion
 #    define SoftwarePackage CMakeSoftwarePackage
 #    define AndroidSdk CMakeAndroidSdk
 #    define StringEmpty CMakeStringEmpty
@@ -6338,6 +6399,10 @@ int main(int argument_count, char **arguments)
 #    define string_replace_all_with_memory c_make_string_replace_all_with_memory
 #    define string_to_c_string_with_memory c_make_string_to_c_string_with_memory
 #    define parse_integer c_make_parse_integer
+#    define parse_version c_make_parse_version
+#    define version_is_equal c_make_version_is_equal
+#    define version_is_greater c_make_version_is_greater
+#    define version_is_greater_or_equal c_make_version_is_greater_or_equal
 #    define get_c_string_length c_make_get_c_string_length
 #    define get_host_platform c_make_get_host_platform
 #    define get_host_architecture c_make_get_host_architecture
