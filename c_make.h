@@ -132,9 +132,11 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 #define __CMakeNArgs(x) x
 #define _CMakeNArgs(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, n, ...) n
 
+#define CMakeStringEmpty CMakeCLiteral(CMakeString) { 0, 0 }
+#define CMakeStringMake(data, count) CMakeCLiteral(CMakeString) { (count), (data) }
 #define CMakeStringConstant(str) { sizeof(str) - 1, (char *) (str) }
-#define CMakeStringLiteral(str) c_make_make_string((char *) (str), sizeof(str) - 1)
-#define CMakeCString(str) c_make_make_string((char *) (str), c_make_get_c_string_length(str))
+#define CMakeStringLiteral(str) CMakeCLiteral(CMakeString) { sizeof(str) - 1, (char *) (str) }
+#define CMakeCString(str) CMakeCLiteral(CMakeString) { c_make_get_c_string_length(str), (char *) (str) }
 
 #define c_make_string_formated(format, ...) c_make_string_formated_with_memory(&_c_make_context.public_memory, format, __VA_ARGS__)
 #define c_make_c_string_formated(format, ...) c_make_c_string_formated_with_memory(&_c_make_context.public_memory, format, __VA_ARGS__)
@@ -440,15 +442,6 @@ C_MAKE_ENTRY(command, argument_count, arguments);
 #  define C_MAKE_INFO_DEFAULT() C_MAKE_INFO(commands_info, configs_info) { (void) commands_info; (void) configs_info; }
 
 #endif // !defined(C_MAKE_NO_ENTRY_POINT)
-
-static inline CMakeString
-c_make_make_string(void *data, size_t count)
-{
-    CMakeString result;
-    result.count = count;
-    result.data = (char *) data;
-    return result;
-}
 
 static inline size_t
 c_make_get_c_string_length(const char *str)
@@ -870,7 +863,7 @@ c_make_c_string_utf16_to_utf8(CMakeMemory *memory, const wchar_t *utf16_string_d
 static inline CMakeString
 c_make_string_utf16_to_utf8(CMakeMemory *memory, const wchar_t *utf16_string_data, DWORD utf16_string_char_count)
 {
-    CMakeString utf8_string = { 0, 0 };
+    CMakeString utf8_string = CMakeStringEmpty;
 
     if (utf16_string_char_count > 0)
     {
@@ -888,7 +881,7 @@ c_make_string_utf16_to_utf8(CMakeMemory *memory, const wchar_t *utf16_string_dat
 static inline CMakeString
 c_make_path_concat(CMakeMemory *memory, size_t count, CMakeString *items)
 {
-    CMakeString result = { 0, 0 };
+    CMakeString result = CMakeStringEmpty;
 
     CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(1, &memory);
 
@@ -1614,7 +1607,7 @@ c_make_command_append_default_linker_flags(CMakeCommand *command, CMakeArchitect
 C_MAKE_DEF CMakeString
 c_make_command_to_string(CMakeMemory *memory, CMakeCommand command)
 {
-    CMakeString result = { 0, 0 };
+    CMakeString result = CMakeStringEmpty;
 
     for (size_t i = 0; i < command.count; i += 1)
     {
@@ -1727,7 +1720,7 @@ c_make_string_ends_with(CMakeString str, CMakeString suffix)
         return false;
     }
 
-    return c_make_strings_are_equal(c_make_make_string(str.data + (str.count - suffix.count), suffix.count), suffix);
+    return c_make_strings_are_equal(CMakeStringMake(str.data + (str.count - suffix.count), suffix.count), suffix);
 }
 
 C_MAKE_DEF bool
@@ -1738,7 +1731,7 @@ c_make_string_starts_with(CMakeString str, CMakeString prefix)
         return false;
     }
 
-    return c_make_strings_are_equal(c_make_make_string(str.data, prefix.count), prefix);
+    return c_make_strings_are_equal(CMakeStringMake(str.data, prefix.count), prefix);
 }
 
 C_MAKE_DEF CMakeString
@@ -1901,7 +1894,7 @@ c_make_string_find(CMakeString str, CMakeString pattern)
 C_MAKE_DEF CMakeString
 c_make_string_replace_all_with_memory(CMakeMemory *memory, CMakeString str, CMakeString pattern, CMakeString replace)
 {
-    CMakeString result = { 0, 0 };
+    CMakeString result = CMakeStringEmpty;
 
     CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(1, &memory);
 
@@ -1911,7 +1904,7 @@ c_make_string_replace_all_with_memory(CMakeMemory *memory, CMakeString str, CMak
 
     while (index < str.count)
     {
-        __c_make_string_array_append(&parts, c_make_make_string(str.data, index));
+        __c_make_string_array_append(&parts, CMakeStringMake(str.data, index));
 
         size_t tail_start = index + pattern.count;
 
@@ -4303,7 +4296,7 @@ c_make_has_slash_or_backslash(const char *path)
 C_MAKE_DEF CMakeString
 c_make_get_environment_variable(CMakeMemory *memory, const char *variable_name)
 {
-    CMakeString result = { 0, 0 };
+    CMakeString result = CMakeStringEmpty;
 
 #if C_MAKE_PLATFORM_WINDOWS
     CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(1, &memory);
@@ -4340,7 +4333,7 @@ c_make_get_environment_variable(CMakeMemory *memory, const char *variable_name)
 C_MAKE_DEF CMakeString
 c_make_get_current_working_directory(CMakeMemory *memory)
 {
-    CMakeString result = { 0, 0 };
+    CMakeString result = CMakeStringEmpty;
 
     CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(1, &memory);
 
@@ -4436,7 +4429,7 @@ c_make_get_executable(const char *config_name, const char *fallback_executable)
 C_MAKE_DEF CMakeString
 c_make_string_concat_va(CMakeMemory *memory, size_t count, ...)
 {
-    CMakeString result = { 0, 0 };
+    CMakeString result = CMakeStringEmpty;
 
     va_list args;
     va_start(args, count);
@@ -5313,7 +5306,7 @@ __c_make_string_parse_identifier(CMakeString *str)
 static bool
 __c_make_load_config(const char *file_name)
 {
-    CMakeString config_string = { 0, 0 };
+    CMakeString config_string = CMakeStringEmpty;
 
     if (!c_make_read_entire_file(file_name, &config_string))
     {
@@ -6250,6 +6243,9 @@ int main(int argument_count, char **arguments)
 #    define Directory CMakeDirectory
 #    define SoftwarePackage CMakeSoftwarePackage
 #    define AndroidSdk CMakeAndroidSdk
+#    define StringEmpty CMakeStringEmpty
+#    define StringMake CMakeStringMake
+#    define StringConstant CMakeStringConstant
 #    define StringLiteral CMakeStringLiteral
 #    define CString CMakeCString
 #    define set_program_status c_make_set_program_status
