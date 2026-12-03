@@ -117,6 +117,12 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 #  define CMakePrintfFormat(format_string_index, argument_start_index)
 #endif
 
+#ifdef __cplusplus
+#  define CMakeCLiteral(type) type
+#else
+#  define CMakeCLiteral(type) (type)
+#endif
+
 #define _CMakeStr(str) #str
 #define CMakeStr(str) _CMakeStr(str)
 
@@ -149,12 +155,7 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 #define c_make_c_string_path_concat_with_memory(memory, ...) c_make_c_string_path_concat_va(memory, CMakeNArgs(__VA_ARGS__), __VA_ARGS__)
 
 #define c_make_command_append(command, ...) c_make_command_append_va(command, CMakeNArgs(__VA_ARGS__), __VA_ARGS__ )
-
-#ifdef __cplusplus
-#  define c_make_command_run(command, ...) c_make_command_run_with_options(command, CMakeRunOptions { __VA_ARGS__ })
-#else
-#  define c_make_command_run(command, ...) c_make_command_run_with_options(command, (CMakeRunOptions) { __VA_ARGS__ })
-#endif
+#define c_make_command_run(command, ...) c_make_command_run_with_options(command, CMakeCLiteral(CMakeRunOptions) { __VA_ARGS__ })
 
 #if defined(C_MAKE_STATIC)
 #  define C_MAKE_DEF static
@@ -6230,6 +6231,7 @@ int main(int argument_count, char **arguments)
 #    define ARCHITECTURE_WASM64 C_MAKE_ARCHITECTURE_WASM64
 #    define COMMAND_SETUP C_MAKE_COMMAND_SETUP
 #    define COMMAND_BUILD C_MAKE_COMMAND_BUILD
+#    define CLiteral CMakeCLiteral
 #    define Str CMakeStr
 #    define ArrayCount CMakeArrayCount
 #    define String CMakeString
