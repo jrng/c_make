@@ -132,11 +132,11 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 #define __CMakeNArgs(x) x
 #define _CMakeNArgs(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, n, ...) n
 
-#define CMakeStringEmpty CMakeCLiteral(CMakeString) { 0, 0 }
-#define CMakeStringMake(data, count) CMakeCLiteral(CMakeString) { (count), (data) }
+#define CMakeStringEmpty (CMakeCLiteral(CMakeString) { 0, 0 })
+#define CMakeStringMake(data, count) (CMakeCLiteral(CMakeString) { (count), (data) })
 #define CMakeStringConstant(str) { sizeof(str) - 1, (char *) (str) }
-#define CMakeStringLiteral(str) CMakeCLiteral(CMakeString) { sizeof(str) - 1, (char *) (str) }
-#define CMakeCString(str) CMakeCLiteral(CMakeString) { c_make_get_c_string_length(str), (char *) (str) }
+#define CMakeStringLiteral(str) (CMakeCLiteral(CMakeString) { sizeof(str) - 1, (char *) (str) })
+#define CMakeCString(str) (CMakeCLiteral(CMakeString) { c_make_get_c_string_length(str), (char *) (str) })
 
 #define CMakeCommandInit CMakeCLiteral(CMakeCommand) { 0, 0, 0 }
 
