@@ -14,7 +14,7 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 {
     if (strings_are_equal(command, COMMAND_BUILD))
     {
-        Command cmd = { 0 };
+        Command cmd = CommandInit;
 
         const char *target_c_compiler = get_target_c_compiler();
 
@@ -76,7 +76,7 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 
                 write_entire_file(c_string_path_concat(get_build_path(), c_input), code);
 
-                Command cmd = { 0 };
+                Command cmd = CommandInit;
 
                 const char *target_c_compiler = get_target_c_compiler();
 
@@ -109,7 +109,7 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 
                 write_entire_file(c_string_path_concat(get_build_path(), cpp_input), code);
 
-                Command cmd = { 0 };
+                Command cmd = CommandInit;
 
                 const char *target_cpp_compiler = get_target_cpp_compiler();
 

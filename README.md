@@ -86,7 +86,7 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 {
     if (strings_are_equal(command, COMMAND_BUILD))
     {
-        Command cmd = { 0 };
+        Command cmd = CommandInit;
 
         const char *target_c_compiler = get_target_c_compiler();
 
@@ -137,7 +137,7 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 {
     if (c_make_strings_are_equal(command, C_MAKE_COMMAND_BUILD))
     {
-        CMakeCommand cmd = { 0 };
+        CMakeCommand cmd = CMakeCommandInit;
 
         const char *target_c_compiler = c_make_get_target_c_compiler();
 

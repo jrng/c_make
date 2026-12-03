@@ -138,6 +138,8 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 #define CMakeStringLiteral(str) CMakeCLiteral(CMakeString) { sizeof(str) - 1, (char *) (str) }
 #define CMakeCString(str) CMakeCLiteral(CMakeString) { c_make_get_c_string_length(str), (char *) (str) }
 
+#define CMakeCommandInit CMakeCLiteral(CMakeCommand) { 0, 0, 0 }
+
 #define c_make_string_formated(format, ...) c_make_string_formated_with_memory(&_c_make_context.public_memory, format, __VA_ARGS__)
 #define c_make_c_string_formated(format, ...) c_make_c_string_formated_with_memory(&_c_make_context.public_memory, format, __VA_ARGS__)
 
@@ -2315,7 +2317,7 @@ c_make_pkg_config_find_package(const char *name)
 
         bool did_fail = _c_make_context.did_fail;
 
-        CMakeCommand command = { 0, 0, 0 };
+        CMakeCommand command = CMakeCommandInit;
         c_make_command_append(&command, pkg_config, "--cflags", name);
 
         if (c_make_process_wait(c_make_command_run(&command, false, 0, &pkg_config_stdout, 0, temp_memory.memory)))
@@ -4207,7 +4209,7 @@ c_make_download_file(const char *target_file_name, const char *url)
         return false;
     }
 
-    CMakeCommand cmd = { 0, 0, 0 };
+    CMakeCommand cmd = CMakeCommandInit;
     c_make_command_append(&cmd, curl, "-fL", "-o", target_file_name, url);
     return c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0, 0));
 }
@@ -4232,7 +4234,7 @@ c_make_extract_archive(const char *target_directory, const char *archive)
         return false;
     }
 
-    CMakeCommand cmd = { 0, 0, 0 };
+    CMakeCommand cmd = CMakeCommandInit;
     c_make_command_append(&cmd, tar, "-xf", archive, "-C", target_directory);
     return c_make_process_wait(c_make_command_run(&cmd, false, 0, 0, 0, 0));
 }
@@ -5755,7 +5757,7 @@ int main(int argument_count, char **arguments)
         const char *compiler = c_make_get_host_c_compiler();
 #endif
 
-        CMakeCommand cmd = { 0, 0, 0 };
+        CMakeCommand cmd = CMakeCommandInit;
         c_make_command_append(&cmd, compiler);
 
         if (c_make_compiler_is_msvc(compiler))
@@ -6248,6 +6250,7 @@ int main(int argument_count, char **arguments)
 #    define StringConstant CMakeStringConstant
 #    define StringLiteral CMakeStringLiteral
 #    define CString CMakeCString
+#    define CommandInit CMakeCommandInit
 #    define set_program_status c_make_set_program_status
 #    define string_formated c_make_string_formated
 #    define string_formated_with_memory c_make_string_formated_with_memory
