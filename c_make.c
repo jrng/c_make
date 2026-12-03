@@ -70,33 +70,71 @@ C_MAKE_ENTRY(command, argument_count, arguments)
             String code = readme;
             code.count = index;
 
-            write_entire_file(c_string_path_concat(get_build_path(), c_string_formated("readme%zu.c", code_index)), code);
-
-            Command cmd = { 0 };
-
-            const char *target_c_compiler = get_target_c_compiler();
-
-            command_append(&cmd, target_c_compiler);
-            command_append_command_line(&cmd, get_target_c_flags());
-            command_append_default_compiler_flags(&cmd, get_build_type());
-            command_append(&cmd, c_string_concat("-I", get_source_path()));
-
-            if (!compiler_is_msvc(target_c_compiler))
             {
-                command_append(&cmd, "-std=c99", "-Wall", "-Wextra", "-pedantic");
+                const char *c_input = c_string_formated("readme%zu.c", code_index);
+                const char *c_output = c_string_formated("readme%zu_c", code_index);
+
+                write_entire_file(c_string_path_concat(get_build_path(), c_input), code);
+
+                Command cmd = { 0 };
+
+                const char *target_c_compiler = get_target_c_compiler();
+
+                command_append(&cmd, target_c_compiler);
+                command_append_command_line(&cmd, get_target_c_flags());
+                command_append_default_compiler_flags(&cmd, get_build_type());
+                command_append(&cmd, c_string_concat("-I", get_source_path()));
+
+                if (!compiler_is_msvc(target_c_compiler))
+                {
+                    command_append(&cmd, "-std=c99", "-Wall", "-Wextra", "-pedantic");
+                }
+
+                command_append_output_executable(&cmd, c_string_path_concat(get_build_path(), c_output), get_target_platform());
+                command_append(&cmd, c_string_path_concat(get_build_path(), c_input));
+                command_append_default_linker_flags(&cmd, get_target_architecture());
+
+                if ((get_target_platform() == PlatformWindows) && !compiler_is_msvc(target_c_compiler))
+                {
+                    command_append(&cmd, "-lole32", "-loleaut32", "-ladvapi32");
+                }
+
+                c_make_log(LogLevelInfo, "compile '%s'\n", c_output);
+                command_run(&cmd, .no_reset = false);
             }
 
-            command_append_output_executable(&cmd, c_string_path_concat(get_build_path(), c_string_formated("readme%zu", code_index)), get_target_platform());
-            command_append(&cmd, c_string_path_concat(get_build_path(), c_string_formated("readme%zu.c", code_index)));
-            command_append_default_linker_flags(&cmd, get_target_architecture());
-
-            if ((get_target_platform() == PlatformWindows) && !compiler_is_msvc(target_c_compiler))
             {
-                command_append(&cmd, "-lole32", "-loleaut32", "-ladvapi32");
-            }
+                const char *cpp_input = c_string_formated("readme%zu.cpp", code_index);
+                const char *cpp_output = c_string_formated("readme%zu_cpp", code_index);
 
-            c_make_log(LogLevelInfo, "compile 'readme%zu'\n", code_index);
-            process_wait(command_run(&cmd, .no_reset = false));
+                write_entire_file(c_string_path_concat(get_build_path(), cpp_input), code);
+
+                Command cmd = { 0 };
+
+                const char *target_cpp_compiler = get_target_cpp_compiler();
+
+                command_append(&cmd, target_cpp_compiler);
+                command_append_command_line(&cmd, get_target_cpp_flags());
+                command_append_default_compiler_flags(&cmd, get_build_type());
+                command_append(&cmd, c_string_concat("-I", get_source_path()));
+
+                command_append_output_executable(&cmd, c_string_path_concat(get_build_path(), cpp_output), get_target_platform());
+                command_append(&cmd, c_string_path_concat(get_build_path(), cpp_input));
+                command_append_default_linker_flags(&cmd, get_target_architecture());
+
+                if (!compiler_is_msvc(target_cpp_compiler))
+                {
+                    command_append(&cmd, "-Wall", "-Wextra", "-pedantic");
+                }
+
+                if ((get_target_platform() == PlatformWindows) && !compiler_is_msvc(target_cpp_compiler))
+                {
+                    command_append(&cmd, "-lole32", "-loleaut32", "-ladvapi32");
+                }
+
+                c_make_log(LogLevelInfo, "compile '%s'\n", cpp_output);
+                command_run(&cmd, .no_reset = false);
+            }
 
             code_index += 1;
             index = string_find(readme, code_start);
