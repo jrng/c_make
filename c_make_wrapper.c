@@ -26,6 +26,14 @@ int main(int argument_count, char **arguments)
 
     if (!file_exists(c_make_executable_file))
     {
+
+#if C_MAKE_PLATFORM_WINDOWS
+        CMakeSoftwarePackage visual_studio, windows_sdk;
+
+        c_make_find_visual_studio(&visual_studio);
+        c_make_find_windows_sdk(&windows_sdk);
+#endif
+
         for (int retry = 0; retry < 2; retry += 1)
         {
             command.count = 0;

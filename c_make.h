@@ -430,8 +430,8 @@ typedef struct CMakeVersion
 
 typedef struct CMakeSoftwarePackage
 {
-    const char *version;
     const char *root_path;
+    CMakeVersion version;
 } CMakeSoftwarePackage;
 
 typedef struct CMakeAndroidSdk
@@ -610,7 +610,8 @@ C_MAKE_DEF const char *c_make_get_target_cpp_flags(void);
 C_MAKE_DEF const char *c_make_get_pkg_config(void);
 C_MAKE_DEF bool c_make_pkg_config_find_package(const char *name);
 
-C_MAKE_DEF bool c_make_find_best_software_package(const char *directory, CMakeString prefix, CMakeSoftwarePackage *software_package);
+C_MAKE_DEF bool c_make_find_package(const char *name, const char *directory, CMakeString prefix, CMakeSoftwarePackage *software_package);
+C_MAKE_DEF bool c_make_get_package(const char *name, CMakeSoftwarePackage *software_package);
 
 C_MAKE_DEF bool c_make_find_visual_studio(CMakeSoftwarePackage *visual_studio_install);
 C_MAKE_DEF bool c_make_find_windows_sdk(CMakeSoftwarePackage *windows_sdk);
@@ -621,8 +622,8 @@ C_MAKE_DEF const char *c_make_get_msvc_compiler(CMakeArchitecture target_archite
 C_MAKE_DEF void c_make_command_append_msvc_compiler_flags(CMakeCommand *command);
 C_MAKE_DEF void c_make_command_append_msvc_linker_flags(CMakeCommand *command, CMakeArchitecture target_architecture);
 
-C_MAKE_DEF bool c_make_find_android_ndk(CMakeSoftwarePackage *android_ndk, bool logging);
-C_MAKE_DEF bool c_make_find_android_sdk(CMakeAndroidSdk *android_sdk, bool logging);
+C_MAKE_DEF bool c_make_find_android_ndk(CMakeSoftwarePackage *android_ndk);
+C_MAKE_DEF bool c_make_find_android_sdk(CMakeAndroidSdk *android_sdk);
 
 C_MAKE_DEF const char *c_make_get_android_aapt(void);
 C_MAKE_DEF const char *c_make_get_android_apksigner(void);
@@ -2183,13 +2184,6 @@ c_make_get_host_ar(void)
         result = c_make_find_program(result);
     }
 
-#if C_MAKE_PLATFORM_WINDOWS
-    if (!result)
-    {
-        result = c_make_get_msvc_library_manager(c_make_get_host_architecture());
-    }
-#endif
-
     return result;
 }
 
@@ -2210,11 +2204,7 @@ c_make_get_target_ar(void)
     }
     else
     {
-#if C_MAKE_PLATFORM_WINDOWS
-        result = c_make_get_msvc_library_manager(c_make_get_target_architecture());
-#else
         result = c_make_get_host_ar();
-#endif
     }
 
     return result;
@@ -2252,13 +2242,6 @@ c_make_get_host_c_compiler(void)
         result = c_make_find_program(result);
     }
 
-#if C_MAKE_PLATFORM_WINDOWS
-    if (!result)
-    {
-        result = c_make_get_msvc_compiler(c_make_get_host_architecture());
-    }
-#endif
-
     return result;
 }
 
@@ -2279,11 +2262,7 @@ c_make_get_target_c_compiler(void)
     }
     else
     {
-#if C_MAKE_PLATFORM_WINDOWS
-        result = c_make_get_msvc_compiler(c_make_get_target_architecture());
-#else
         result = c_make_get_host_c_compiler();
-#endif
     }
 
     return result;
@@ -2335,13 +2314,6 @@ c_make_get_host_cpp_compiler(void)
         result = c_make_find_program(result);
     }
 
-#if C_MAKE_PLATFORM_WINDOWS
-    if (!result)
-    {
-        result = c_make_get_msvc_compiler(c_make_get_host_architecture());
-    }
-#endif
-
     return result;
 }
 
@@ -2362,11 +2334,7 @@ c_make_get_target_cpp_compiler(void)
     }
     else
     {
-#if C_MAKE_PLATFORM_WINDOWS
-        result = c_make_get_msvc_compiler(c_make_get_target_architecture());
-#else
         result = c_make_get_host_cpp_compiler();
-#endif
     }
 
     return result;
@@ -2458,11 +2426,17 @@ c_make_pkg_config_find_package(const char *name)
 }
 
 C_MAKE_DEF bool
-c_make_find_best_software_package(const char *directory, CMakeString prefix, CMakeSoftwarePackage *software_package)
+c_make_find_package(const char *name, const char *directory, CMakeString prefix, CMakeSoftwarePackage *software_package)
 {
+    if (c_make_get_package(name, software_package))
+    {
+        return true;
+    }
+
     CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
 
     const char *best_version_str = 0;
+    const char *best_directory_name = 0;
     CMakeVersion best_version = { 0, 0, 0, 0 };
 
     CMakeDirectory *dir = c_make_directory_open(temp_memory.memory, directory);
@@ -2483,27 +2457,36 @@ c_make_find_best_software_package(const char *directory, CMakeString prefix, CMa
             name.count -= prefix.count;
             name.data  += prefix.count;
 
+            CMakeString version_str = name;
+
             CMakeVersion version;
 
             if (c_make_parse_version(&name, &version) && (name.count == 0) &&
                 c_make_version_is_greater(version, best_version))
             {
                 best_version = version;
-                best_version_str = c_make_string_to_c_string_with_memory(temp_memory.memory, entry->name);
+                best_version_str = c_make_string_to_c_string_with_memory(temp_memory.memory, version_str);
+                best_directory_name = c_make_string_to_c_string_with_memory(temp_memory.memory, entry->name);
             }
         }
 
         c_make_directory_close(dir);
     }
 
-    if (!best_version_str)
+    if (!best_directory_name)
     {
         c_make_end_temporary_memory(temp_memory);
         return false;
     }
 
-    software_package->version = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, CMakeCString(best_version_str));
-    software_package->root_path = c_make_c_string_path_concat_with_memory(&_c_make_context.public_memory, directory, best_version_str);
+    software_package->root_path = c_make_c_string_path_concat_with_memory(&_c_make_context.public_memory, directory, best_directory_name);
+    software_package->version = best_version;
+
+    const char *key_root_path = c_make_c_string_concat_with_memory(temp_memory.memory, name, "_root_path");
+    const char *key_version = c_make_c_string_concat_with_memory(temp_memory.memory, name, "_version");
+
+    c_make_config_set(key_root_path, software_package->root_path);
+    c_make_config_set(key_version, best_version_str);
 
     c_make_end_temporary_memory(temp_memory);
 
@@ -2511,9 +2494,99 @@ c_make_find_best_software_package(const char *directory, CMakeString prefix, CMa
 }
 
 C_MAKE_DEF bool
+c_make_get_package(const char *name, CMakeSoftwarePackage *software_package)
+{
+    CMakeString name_str = CMakeCString(name);
+
+    CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
+
+    CMakeString key_root_path = c_make_string_concat_with_memory(temp_memory.memory, name_str, CMakeStringLiteral("_root_path"));
+    CMakeString key_version = c_make_string_concat_with_memory(temp_memory.memory, name_str, CMakeStringLiteral("_version"));
+
+    CMakeString *value_root_path = 0;
+    CMakeString *value_version = 0;
+
+    for (size_t i = 0; i < _c_make_context.config.count; i += 1)
+    {
+        CMakeConfigEntry *config_entry = _c_make_context.config.items + i;
+
+        if (c_make_strings_are_equal(config_entry->key, key_root_path))
+        {
+            value_root_path = &config_entry->value;
+            if (value_version)  break;
+        }
+        else if (c_make_strings_are_equal(config_entry->key, key_version))
+        {
+            value_version = &config_entry->value;
+            if (value_root_path)  break;
+        }
+    }
+
+    c_make_end_temporary_memory(temp_memory);
+
+    if (!value_root_path || !value_version)
+    {
+        return false;
+    }
+
+    CMakeString root_path_str = *value_root_path;
+    CMakeString version_str = *value_version;
+    CMakeVersion version;
+
+    if ((root_path_str.count == 0) || !c_make_parse_version(&version_str, &version) || (version_str.count != 0))
+    {
+        return false;
+    }
+
+    software_package->root_path = value_root_path->data;
+    software_package->version = version;
+
+    return true;
+}
+
+C_MAKE_DEF bool
 c_make_find_visual_studio(CMakeSoftwarePackage *visual_studio_install)
 {
+    bool found = c_make_get_package("visual_studio", visual_studio_install);
+
 #if C_MAKE_PLATFORM_WINDOWS
+
+    if (!found)
+    {
+        CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
+
+        CMakeString VCToolsVersion = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "VCToolsVersion"));
+        CMakeString VCToolsInstallDir = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "VCToolsInstallDir"));
+
+        while (VCToolsInstallDir.count)
+        {
+            CMakeString directory = c_make_string_split_right_path_separator(&VCToolsInstallDir);
+
+            if (c_make_strings_are_equal(directory, CMakeStringLiteral("VC")))
+            {
+                break;
+            }
+        }
+
+        CMakeString version_str = VCToolsVersion;
+        CMakeVersion version;
+
+        if ((VCToolsInstallDir.count != 0) && c_make_parse_version(&version_str, &version) && (version_str.count == 0))
+        {
+            visual_studio_install->root_path = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, VCToolsInstallDir);
+            visual_studio_install->version = version;
+
+            c_make_config_set("visual_studio_root_path", visual_studio_install->root_path);
+            c_make_config_set("visual_studio_version", c_make_string_to_c_string_with_memory(temp_memory.memory, VCToolsVersion));
+
+            found = true;
+        }
+
+        c_make_end_temporary_memory(temp_memory);
+    }
+
+    if (!found)
+    {
 
 #  ifdef __cplusplus
 #    define CALL0(obj, method) obj->method()
@@ -2523,248 +2596,360 @@ c_make_find_visual_studio(CMakeSoftwarePackage *visual_studio_install)
 #    define CALL1(obj, method, ...) obj->lpVtbl->method(obj, __VA_ARGS__)
 #  endif
 
-    CoInitializeEx(0, COINIT_MULTITHREADED);
+        CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
 
-    const GUID CLSID_SetupConfiguration = { 0x177F0C4A, 0x1CD3, 0x4DE7, { 0xA3, 0x2C, 0x71, 0xDB, 0xBB, 0x9F, 0xA3, 0x6D } };
-    const GUID IID_ISetupConfiguration  = { 0x42843719, 0xDB4C, 0x46C2, { 0x8E, 0x7C, 0x64, 0xF1, 0x81, 0x6E, 0xFD, 0x5B } };
+        for (;;)
+        {
+            CoInitializeEx(0, COINIT_MULTITHREADED);
 
-    ISetupConfiguration *setup_configuration = 0;
+            const GUID CLSID_SetupConfiguration = { 0x177F0C4A, 0x1CD3, 0x4DE7, { 0xA3, 0x2C, 0x71, 0xDB, 0xBB, 0x9F, 0xA3, 0x6D } };
+            const GUID IID_ISetupConfiguration  = { 0x42843719, 0xDB4C, 0x46C2, { 0x8E, 0x7C, 0x64, 0xF1, 0x81, 0x6E, 0xFD, 0x5B } };
+
+            ISetupConfiguration *setup_configuration = 0;
 #  ifdef __cplusplus
-    HRESULT res = CoCreateInstance(CLSID_SetupConfiguration, 0, CLSCTX_INPROC_SERVER, IID_ISetupConfiguration, (void **) &setup_configuration);
+            HRESULT res = CoCreateInstance(CLSID_SetupConfiguration, 0, CLSCTX_INPROC_SERVER, IID_ISetupConfiguration, (void **) &setup_configuration);
 #  else
-    HRESULT res = CoCreateInstance(&CLSID_SetupConfiguration, 0, CLSCTX_INPROC_SERVER, &IID_ISetupConfiguration, (void **) &setup_configuration);
+            HRESULT res = CoCreateInstance(&CLSID_SetupConfiguration, 0, CLSCTX_INPROC_SERVER, &IID_ISetupConfiguration, (void **) &setup_configuration);
 #  endif
 
-    if (res != S_OK)
-    {
-        return false;
-    }
+            if (res != S_OK)
+            {
+                break;
+            }
 
-    IEnumSetupInstances *enum_setup_instances = 0;
-    res = CALL1(setup_configuration, EnumInstances, &enum_setup_instances);
+            IEnumSetupInstances *enum_setup_instances = 0;
+            res = CALL1(setup_configuration, EnumInstances, &enum_setup_instances);
 
-    if ((res != S_OK) || !enum_setup_instances)
-    {
-        CALL0(setup_configuration, Release);
-        return false;
-    }
+            if ((res != S_OK) || !enum_setup_instances)
+            {
+                CALL0(setup_configuration, Release);
+                break;
+            }
 
-    bool result = false;
-    size_t public_used = c_make_memory_get_used(&_c_make_context.public_memory);
+            for (;;)
+            {
+                ULONG count = 0;
+                ISetupInstance *setup_instance = 0;
+                res = CALL1(enum_setup_instances, Next, 1, &setup_instance, &count);
 
-    for (;;)
-    {
-        ULONG count = 0;
-        ISetupInstance *setup_instance = 0;
-        res = CALL1(enum_setup_instances, Next, 1, &setup_instance, &count);
+                if (res != S_OK)
+                {
+                    break;
+                }
 
-        if (res != S_OK)
-        {
+                BSTR installation_path_bstr;
+                res = CALL1(setup_instance, GetInstallationPath, &installation_path_bstr);
+
+                if (res != S_OK)
+                {
+                    CALL0(setup_instance, Release);
+                    continue;
+                }
+
+                size_t installation_path_size = *((DWORD *) installation_path_bstr - 1);
+                char *installation_path = (char *) c_make_memory_allocate(temp_memory.memory, 2 * (installation_path_size + 1));
+                int ret = WideCharToMultiByte(CP_UTF8, 0, installation_path_bstr, installation_path_size, installation_path, 2 * (installation_path_size + 1), 0, 0);
+                installation_path[ret] = 0;
+                SysFreeString(installation_path_bstr);
+
+                CMakeString installation_path_str = CMakeStringMake(installation_path, (size_t) ret);
+
+                CALL0(setup_instance, Release);
+
+                const char *version_file_path = c_make_c_string_path_concat_with_memory(temp_memory.memory, installation_path, "VC", "Auxiliary", "Build", "Microsoft.VCToolsVersion.default.txt");
+
+                size_t public_used = c_make_memory_get_used(&_c_make_context.public_memory);
+
+                CMakeString version_file_content;
+                bool success = c_make_read_entire_file(version_file_path, &version_file_content);
+
+                CMakeString version_str = CMakeStringEmpty;
+
+                if (success)
+                {
+                    version_str = c_make_copy_string(temp_memory.memory, c_make_string_trim(c_make_string_split_left(&version_file_content, '\n')));
+                }
+
+                c_make_memory_set_used(&_c_make_context.public_memory, public_used);
+
+                CMakeString at = version_str;
+                CMakeVersion version;
+
+                if (!success || !c_make_parse_version(&at, &version) || (at.count != 0))
+                {
+                    continue;
+                }
+
+                visual_studio_install->root_path = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, installation_path_str);
+                visual_studio_install->version = version;
+
+                c_make_config_set("visual_studio_root_path", installation_path);
+                c_make_config_set("visual_studio_version", version_str.data);
+
+                found = true;
+                break;
+            }
+
+            CALL0(enum_setup_instances, Release);
+            CALL0(setup_configuration, Release);
             break;
         }
 
-        BSTR installation_path_bstr;
-        res = CALL1(setup_instance, GetInstallationPath, &installation_path_bstr);
-
-        if (res != S_OK)
-        {
-            CALL0(setup_instance, Release);
-            continue;
-        }
-
-        size_t installation_path_size = *((DWORD *) installation_path_bstr - 1);
-        char *installation_path = (char *) c_make_memory_allocate(&_c_make_context.public_memory, 2 * (installation_path_size + 1));
-        int ret = WideCharToMultiByte(CP_UTF8, 0, installation_path_bstr, installation_path_size, installation_path, 2 * (installation_path_size + 1), 0, 0);
-        installation_path[ret] = 0;
-        SysFreeString(installation_path_bstr);
-
-        CALL0(setup_instance, Release);
-
-        const char *version_file_path = c_make_c_string_path_concat(installation_path, "VC", "Auxiliary", "Build", "Microsoft.VCToolsVersion.default.txt");
-        CMakeString version_file_content;
-        c_make_read_entire_file(version_file_path, &version_file_content);
-
-        CMakeString version_str = c_make_string_split_left(&version_file_content, '\n');
-        char *version = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, c_make_string_trim(version_str));
-
-        visual_studio_install->version = version;
-        visual_studio_install->root_path = installation_path;
-
-        result = true;
-        break;
-    }
-
-    if (!result)
-    {
-        c_make_memory_set_used(&_c_make_context.public_memory, public_used);
-    }
-
-    CALL0(enum_setup_instances, Release);
-    CALL0(setup_configuration, Release);
-
-    return result;
+        c_make_end_temporary_memory(temp_memory);
 
 #  undef CALL0
 #  undef CALL1
 
-#elif C_MAKE_PLATFORM_ANDROID || C_MAKE_PLATFORM_FREEBSD || C_MAKE_PLATFORM_LINUX || C_MAKE_PLATFORM_MACOS
-    (void) visual_studio_install;
-    return false;
+    }
+
 #endif
+
+    if (found)
+    {
+        char version_str[32];
+        snprintf(version_str, sizeof(version_str), "%u.%u.%u", visual_studio_install->version.major,
+                 visual_studio_install->version.minor, visual_studio_install->version.patch);
+
+        const char *target_arch = "x64";
+
+        if (c_make_get_target_architecture() == CMakeArchitectureAarch64)
+        {
+            target_arch = "arm64";
+        }
+
+        CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
+
+#if C_MAKE_ARCHITECTURE_AMD64
+        c_make_config_set_if_not_exists("host_ar",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, visual_studio_install->root_path, "VC", "Tools", "MSVC",
+                                                                                version_str, "bin", "Hostx64", "x64", "lib.exe"));
+        c_make_config_set_if_not_exists("target_ar",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, visual_studio_install->root_path, "VC", "Tools", "MSVC",
+                                                                                version_str, "bin", "Hostx64", target_arch, "lib.exe"));
+
+        const char *host_compiler =
+            c_make_c_string_path_concat_with_memory(temp_memory.memory, visual_studio_install->root_path, "VC", "Tools", "MSVC", version_str, "bin", "Hostx64", "x64", "cl.exe");
+        const char *target_compiler =
+            c_make_c_string_path_concat_with_memory(temp_memory.memory, visual_studio_install->root_path, "VC", "Tools", "MSVC", version_str, "bin", "Hostx64", target_arch, "cl.exe");
+
+        c_make_config_set_if_not_exists("host_c_compiler", host_compiler);
+        c_make_config_set_if_not_exists("target_c_compiler", target_compiler);
+        c_make_config_set_if_not_exists("host_cpp_compiler", host_compiler);
+        c_make_config_set_if_not_exists("target_cpp_compiler", target_compiler);
+#elif C_MAKE_ARCHITECTURE_AARCH64
+        c_make_config_set_if_not_exists("host_ar",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, visual_studio_install->root_path, "VC", "Tools", "MSVC",
+                                                                                version_str, "bin", "Hostarm64", "arm64", "lib.exe"));
+        c_make_config_set_if_not_exists("target_ar",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, visual_studio_install->root_path, "VC", "Tools", "MSVC",
+                                                                                version_str, "bin", "Hostarm64", target_arch, "lib.exe"));
+
+        const char *host_compiler =
+            c_make_c_string_path_concat_with_memory(temp_memory.memory, visual_studio_install->root_path, "VC", "Tools", "MSVC", version_str, "bin", "Hostarm64", "arm64", "cl.exe");
+        const char *target_compiler =
+            c_make_c_string_path_concat_with_memory(temp_memory.memory, visual_studio_install->root_path, "VC", "Tools", "MSVC", version_str, "bin", "Hostarm64", target_arch, "cl.exe");
+
+        c_make_config_set_if_not_exists("host_c_compiler", host_compiler);
+        c_make_config_set_if_not_exists("target_c_compiler", target_compiler);
+        c_make_config_set_if_not_exists("host_cpp_compiler", host_compiler);
+        c_make_config_set_if_not_exists("target_cpp_compiler", target_compiler);
+#endif
+
+        c_make_end_temporary_memory(temp_memory);
+    }
+
+    return found;
 }
 
 C_MAKE_DEF bool
 c_make_find_windows_sdk(CMakeSoftwarePackage *windows_sdk)
 {
+    bool found = c_make_get_package("windows_sdk", windows_sdk);
+
 #if C_MAKE_PLATFORM_WINDOWS
-    HKEY installed_roots_key;
 
-    LSTATUS res = RegOpenKeyEx(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots", 0,
-                               KEY_QUERY_VALUE | KEY_WOW64_32KEY | KEY_ENUMERATE_SUB_KEYS, &installed_roots_key);
-
-    if (res != ERROR_SUCCESS)
+    if (!found)
     {
-        return false;
-    }
+        CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
 
-    DWORD root_length;
-    res = RegGetValue(installed_roots_key, 0, L"KitsRoot10", RRF_RT_REG_SZ, 0, 0, &root_length);
+        CMakeString WindowsSDKVersion = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "WindowsSDKVersion"));
+        CMakeString WindowsSdkBinPath = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "WindowsSdkBinPath"));
 
-    if (res != ERROR_SUCCESS)
-    {
-        RegCloseKey(installed_roots_key);
-        return false;
-    }
-
-    CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
-
-    wchar_t *windows_sdk_root_path = (wchar_t *) c_make_memory_allocate(temp_memory.memory, root_length);
-
-    res = RegGetValue(installed_roots_key, 0, L"KitsRoot10", RRF_RT_REG_SZ, 0, windows_sdk_root_path, &root_length);
-
-    if (res != ERROR_SUCCESS)
-    {
-        c_make_end_temporary_memory(temp_memory);
-        RegCloseKey(installed_roots_key);
-        return false;
-    }
-
-    size_t include_length = sizeof(L"Include\\*") - 2;
-    wchar_t *include_path = (wchar_t *) c_make_memory_allocate(temp_memory.memory, root_length + include_length);
-
-    char *dst = (char *) include_path;
-    char *src = (char *) windows_sdk_root_path;
-
-    for (size_t i = 0; i < (root_length - 2); i += 1)
-    {
-        *dst++ = *src++;
-    }
-
-    src = (char *) L"Include\\*";
-
-    for (size_t i = 0; i < include_length; i += 1)
-    {
-        *dst++ = *src++;
-    }
-
-    *dst++ = 0;
-    *dst++ = 0;
-
-    size_t public_used = c_make_memory_get_used(&_c_make_context.public_memory);
-
-    const char *best_version_str = 0;
-    CMakeVersion best_version = { 0, 0, 0, 0 };
-
-    WIN32_FIND_DATA entry = { 0 };
-    HANDLE directory = FindFirstFile(include_path, &entry);
-
-    if (directory != INVALID_HANDLE_VALUE)
-    {
-        for (;;)
+        if (WindowsSDKVersion.count && (WindowsSDKVersion.data[WindowsSDKVersion.count - 1] == '\\'))
         {
-            if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (entry.cFileName[0] != '.'))
-            {
-                CMakeVersion version;
-                int ret = swscanf_s(entry.cFileName, L"%u.%u.%u.%u", &version.major, &version.minor, &version.patch, &version.build);
+            WindowsSDKVersion.count -= 1;
+        }
 
-                if ((ret == 4) && c_make_version_is_greater(version, best_version))
-                {
-                    c_make_memory_set_used(&_c_make_context.public_memory, public_used);
-                    best_version = version;
-                    best_version_str = c_make_c_string_utf16_to_utf8(&_c_make_context.public_memory, entry.cFileName, wcslen(entry.cFileName));
-                }
-            }
+        while (WindowsSdkBinPath.count)
+        {
+            CMakeString directory = c_make_string_split_right_path_separator(&WindowsSdkBinPath);
 
-            if (!FindNextFile(directory, &entry))
+            if (c_make_strings_are_equal(directory, CMakeStringLiteral("bin")))
             {
-                FindClose(directory);
                 break;
             }
         }
+
+        CMakeString version_str = WindowsSDKVersion;
+        CMakeVersion version;
+
+        if ((WindowsSdkBinPath.count != 0) && c_make_parse_version(&version_str, &version) && (version_str.count == 0))
+        {
+            windows_sdk->root_path = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, WindowsSdkBinPath);
+            windows_sdk->version = version;
+
+            c_make_config_set("windows_sdk_root_path", windows_sdk->root_path);
+            c_make_config_set("windows_sdk_version", c_make_string_to_c_string_with_memory(temp_memory.memory, WindowsSDKVersion));
+
+            found = true;
+        }
+
+        c_make_end_temporary_memory(temp_memory);
     }
 
-    RegCloseKey(installed_roots_key);
-    c_make_end_temporary_memory(temp_memory);
-
-    if (!best_version_str)
+    if (!found)
     {
-        return false;
+        for (;;)
+        {
+            HKEY installed_roots_key;
+
+            LSTATUS res = RegOpenKeyEx(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots", 0,
+                                       KEY_QUERY_VALUE | KEY_WOW64_32KEY | KEY_ENUMERATE_SUB_KEYS, &installed_roots_key);
+
+            if (res != ERROR_SUCCESS)
+            {
+                break;
+            }
+
+            DWORD root_length;
+            res = RegGetValue(installed_roots_key, 0, L"KitsRoot10", RRF_RT_REG_SZ, 0, 0, &root_length);
+
+            if (res != ERROR_SUCCESS)
+            {
+                RegCloseKey(installed_roots_key);
+                break;
+            }
+
+            CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
+
+            wchar_t *windows_sdk_root_path = (wchar_t *) c_make_memory_allocate(temp_memory.memory, root_length);
+
+            res = RegGetValue(installed_roots_key, 0, L"KitsRoot10", RRF_RT_REG_SZ, 0, windows_sdk_root_path, &root_length);
+
+            if (res != ERROR_SUCCESS)
+            {
+                c_make_end_temporary_memory(temp_memory);
+                RegCloseKey(installed_roots_key);
+                break;
+            }
+
+            size_t include_length = sizeof(L"Include\\*") - 2;
+            wchar_t *include_path = (wchar_t *) c_make_memory_allocate(temp_memory.memory, root_length + include_length);
+
+            char *dst = (char *) include_path;
+            char *src = (char *) windows_sdk_root_path;
+
+            for (size_t i = 0; i < (root_length - 2); i += 1)
+            {
+                *dst++ = *src++;
+            }
+
+            src = (char *) L"Include\\*";
+
+            for (size_t i = 0; i < include_length; i += 1)
+            {
+                *dst++ = *src++;
+            }
+
+            *dst++ = 0;
+            *dst++ = 0;
+
+            size_t public_used = c_make_memory_get_used(&_c_make_context.public_memory);
+
+            CMakeVersion best_version = { 0, 0, 0, 0 };
+
+            WIN32_FIND_DATA entry = { 0 };
+            HANDLE directory = FindFirstFile(include_path, &entry);
+
+            if (directory != INVALID_HANDLE_VALUE)
+            {
+                for (;;)
+                {
+                    if ((entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (entry.cFileName[0] != '.'))
+                    {
+                        CMakeVersion version;
+                        int ret = swscanf_s(entry.cFileName, L"%u.%u.%u.%u", &version.major, &version.minor, &version.patch, &version.build);
+
+                        if ((ret == 4) && c_make_version_is_greater(version, best_version))
+                        {
+                            c_make_memory_set_used(&_c_make_context.public_memory, public_used);
+                            best_version = version;
+                            found = true;
+                        }
+                    }
+
+                    if (!FindNextFile(directory, &entry))
+                    {
+                        FindClose(directory);
+                        break;
+                    }
+                }
+            }
+
+            RegCloseKey(installed_roots_key);
+            c_make_end_temporary_memory(temp_memory);
+
+            if (found)
+            {
+                windows_sdk->root_path = c_make_c_string_utf16_to_utf8(&_c_make_context.public_memory, windows_sdk_root_path, (root_length - 1) / 2);
+                windows_sdk->version = best_version;
+
+                char version_str[48];
+                snprintf(version_str, sizeof(version_str), "%u.%u.%u.%u", windows_sdk->version.major,
+                         windows_sdk->version.minor, windows_sdk->version.patch, windows_sdk->version.build);
+
+                c_make_config_set("windows_sdk_root_path", windows_sdk->root_path);
+                c_make_config_set("windows_sdk_version", version_str);
+            }
+
+            break;
+        }
     }
 
-    windows_sdk->root_path = c_make_c_string_utf16_to_utf8(&_c_make_context.public_memory, windows_sdk_root_path, (root_length - 1) / 2);
-    windows_sdk->version = best_version_str;
-
-    return true;
-#elif C_MAKE_PLATFORM_ANDROID || C_MAKE_PLATFORM_FREEBSD || C_MAKE_PLATFORM_LINUX || C_MAKE_PLATFORM_MACOS
-    (void) windows_sdk;
-    return false;
 #endif
+
+    if (found)
+    {
+        char version_str[48];
+        snprintf(version_str, sizeof(version_str), "%u.%u.%u.%u", windows_sdk->version.major,
+                 windows_sdk->version.minor, windows_sdk->version.patch, windows_sdk->version.build);
+
+        CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
+
+#if C_MAKE_ARCHITECTURE_AMD64
+        c_make_config_set_if_not_exists("windows_sdk_rc_executable",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, windows_sdk->root_path, "bin", version_str, "x64", "rc.exe"));
+#elif C_MAKE_ARCHITECTURE_AARCH64
+        c_make_config_set_if_not_exists("windows_sdk_rc_executable",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, windows_sdk->root_path, "bin", version_str, "arm64", "rc.exe"));
+#endif
+
+        c_make_end_temporary_memory(temp_memory);
+    }
+
+    return found;
 }
 
 C_MAKE_DEF bool
 c_make_get_visual_studio(CMakeSoftwarePackage *visual_studio_install)
 {
-#if C_MAKE_PLATFORM_WINDOWS
-    CMakeConfigValue visual_studio_version = c_make_config_get("visual_studio_version");
-    CMakeConfigValue visual_studio_root_path = c_make_config_get("visual_studio_root_path");
-
-    if (visual_studio_version.is_valid && visual_studio_root_path.is_valid)
-    {
-        visual_studio_install->version = visual_studio_version.val;
-        visual_studio_install->root_path = visual_studio_root_path.val;
-        return true;
-    }
-    else
-    {
-        return c_make_find_visual_studio(visual_studio_install);
-    }
-#elif C_MAKE_PLATFORM_ANDROID || C_MAKE_PLATFORM_FREEBSD || C_MAKE_PLATFORM_LINUX || C_MAKE_PLATFORM_MACOS
-    (void) visual_studio_install;
-    return false;
-#endif
+    return c_make_get_package("visual_studio", visual_studio_install);
 }
 
 C_MAKE_DEF bool
 c_make_get_windows_sdk(CMakeSoftwarePackage *windows_sdk)
 {
-#if C_MAKE_PLATFORM_WINDOWS
-    CMakeConfigValue windows_sdk_version = c_make_config_get("windows_sdk_version");
-    CMakeConfigValue windows_sdk_root_path = c_make_config_get("windows_sdk_root_path");
-
-    if (windows_sdk_version.is_valid && windows_sdk_root_path.is_valid)
-    {
-        windows_sdk->version = windows_sdk_version.val;
-        windows_sdk->root_path = windows_sdk_root_path.val;
-        return true;
-    }
-    else
-    {
-        return c_make_find_windows_sdk(windows_sdk);
-    }
-#elif C_MAKE_PLATFORM_ANDROID || C_MAKE_PLATFORM_FREEBSD || C_MAKE_PLATFORM_LINUX || C_MAKE_PLATFORM_MACOS
-    (void) windows_sdk;
-    return false;
-#endif
+    return c_make_get_package("windows_sdk", windows_sdk);
 }
 
 C_MAKE_DEF const char *
@@ -2773,7 +2958,7 @@ c_make_get_msvc_library_manager(CMakeArchitecture target_architecture)
     const char *result = 0;
     CMakeSoftwarePackage visual_studio_install;
 
-    if (c_make_get_visual_studio(&visual_studio_install))
+    if (c_make_get_package("visual_studio", &visual_studio_install))
     {
         const char *arch = "x64";
 
@@ -2782,12 +2967,16 @@ c_make_get_msvc_library_manager(CMakeArchitecture target_architecture)
             arch = "arm64";
         }
 
+        char version_str[32];
+        snprintf(version_str, sizeof(version_str), "%u.%u.%u", visual_studio_install.version.major,
+                 visual_studio_install.version.minor, visual_studio_install.version.patch);
+
 #if C_MAKE_ARCHITECTURE_AARCH64
         result = c_make_c_string_path_concat(visual_studio_install.root_path, "VC", "Tools", "MSVC",
-                                             visual_studio_install.version, "bin", "Hostarm64", arch, "lib.exe");
+                                             version_str, "bin", "Hostarm64", arch, "lib.exe");
 #else
         result = c_make_c_string_path_concat(visual_studio_install.root_path, "VC", "Tools", "MSVC",
-                                             visual_studio_install.version, "bin", "Hostx64", arch, "lib.exe");
+                                             version_str, "bin", "Hostx64", arch, "lib.exe");
 #endif
     }
 
@@ -2800,7 +2989,7 @@ c_make_get_msvc_compiler(CMakeArchitecture target_architecture)
     const char *result = 0;
     CMakeSoftwarePackage visual_studio_install;
 
-    if (c_make_get_visual_studio(&visual_studio_install))
+    if (c_make_get_package("visual_studio", &visual_studio_install))
     {
         const char *arch = "x64";
 
@@ -2809,12 +2998,16 @@ c_make_get_msvc_compiler(CMakeArchitecture target_architecture)
             arch = "arm64";
         }
 
+        char version_str[32];
+        snprintf(version_str, sizeof(version_str), "%u.%u.%u", visual_studio_install.version.major,
+                 visual_studio_install.version.minor, visual_studio_install.version.patch);
+
 #if C_MAKE_ARCHITECTURE_AARCH64
         result = c_make_c_string_path_concat(visual_studio_install.root_path, "VC", "Tools", "MSVC",
-                                             visual_studio_install.version, "bin", "Hostarm64", arch, "cl.exe");
+                                             version_str, "bin", "Hostarm64", arch, "cl.exe");
 #else
         result = c_make_c_string_path_concat(visual_studio_install.root_path, "VC", "Tools", "MSVC",
-                                             visual_studio_install.version, "bin", "Hostx64", arch, "cl.exe");
+                                             version_str, "bin", "Hostx64", arch, "cl.exe");
 #endif
     }
 
@@ -2826,33 +3019,40 @@ c_make_command_append_msvc_compiler_flags(CMakeCommand *command)
 {
     CMakeSoftwarePackage visual_studio_install;
 
-    if (c_make_get_visual_studio(&visual_studio_install))
+    if (c_make_get_package("visual_studio", &visual_studio_install))
     {
+        char version_str[32];
+        snprintf(version_str, sizeof(version_str), "%u.%u.%u", visual_studio_install.version.major,
+                 visual_studio_install.version.minor, visual_studio_install.version.patch);
+
         c_make_command_append(command,
             c_make_c_string_concat("-I",
-                c_make_c_string_path_concat(visual_studio_install.root_path, "VC", "Tools", "MSVC",
-                                            visual_studio_install.version, "include")));
+                c_make_c_string_path_concat(visual_studio_install.root_path, "VC", "Tools", "MSVC", version_str, "include")));
     }
 
     CMakeSoftwarePackage windows_sdk;
 
-    if (c_make_get_windows_sdk(&windows_sdk))
+    if (c_make_get_package("windows_sdk", &windows_sdk))
     {
+        char version_str[48];
+        snprintf(version_str, sizeof(version_str), "%u.%u.%u.%u", windows_sdk.version.major,
+                 windows_sdk.version.minor, windows_sdk.version.patch, windows_sdk.version.build);
+
         c_make_command_append(command,
             c_make_c_string_concat("-I",
-                c_make_c_string_path_concat(windows_sdk.root_path, "Include", windows_sdk.version, "ucrt")));
+                c_make_c_string_path_concat(windows_sdk.root_path, "Include", version_str, "ucrt")));
         c_make_command_append(command,
             c_make_c_string_concat("-I",
-                c_make_c_string_path_concat(windows_sdk.root_path, "Include", windows_sdk.version, "shared")));
+                c_make_c_string_path_concat(windows_sdk.root_path, "Include", version_str, "shared")));
         c_make_command_append(command,
             c_make_c_string_concat("-I",
-                c_make_c_string_path_concat(windows_sdk.root_path, "Include", windows_sdk.version, "um")));
+                c_make_c_string_path_concat(windows_sdk.root_path, "Include", version_str, "um")));
         c_make_command_append(command,
             c_make_c_string_concat("-I",
-                c_make_c_string_path_concat(windows_sdk.root_path, "Include", windows_sdk.version, "winrt")));
+                c_make_c_string_path_concat(windows_sdk.root_path, "Include", version_str, "winrt")));
         c_make_command_append(command,
             c_make_c_string_concat("-I",
-                c_make_c_string_path_concat(windows_sdk.root_path, "Include", windows_sdk.version, "cppwinrt")));
+                c_make_c_string_path_concat(windows_sdk.root_path, "Include", version_str, "cppwinrt")));
     }
 }
 
@@ -2868,91 +3068,147 @@ c_make_command_append_msvc_linker_flags(CMakeCommand *command, CMakeArchitecture
 
     CMakeSoftwarePackage visual_studio_install;
 
-    if (c_make_get_visual_studio(&visual_studio_install))
+    if (c_make_get_package("visual_studio", &visual_studio_install))
     {
+        char version_str[32];
+        snprintf(version_str, sizeof(version_str), "%u.%u.%u", visual_studio_install.version.major,
+                 visual_studio_install.version.minor, visual_studio_install.version.patch);
+
         c_make_command_append(command,
             c_make_c_string_concat("-libpath:",
-                c_make_c_string_path_concat(visual_studio_install.root_path, "VC", "Tools", "MSVC",
-                                            visual_studio_install.version, "lib", arch)));
+                c_make_c_string_path_concat(visual_studio_install.root_path, "VC", "Tools", "MSVC", version_str, "lib", arch)));
     }
 
     CMakeSoftwarePackage windows_sdk;
 
-    if (c_make_get_windows_sdk(&windows_sdk))
+    if (c_make_get_package("windows_sdk", &windows_sdk))
     {
+        char version_str[48];
+        snprintf(version_str, sizeof(version_str), "%u.%u.%u.%u", windows_sdk.version.major,
+                 windows_sdk.version.minor, windows_sdk.version.patch, windows_sdk.version.build);
+
         c_make_command_append(command,
             c_make_c_string_concat("-libpath:",
-                c_make_c_string_path_concat(windows_sdk.root_path, "Lib", windows_sdk.version, "ucrt", arch)));
+                c_make_c_string_path_concat(windows_sdk.root_path, "Lib", version_str, "ucrt", arch)));
         c_make_command_append(command,
             c_make_c_string_concat("-libpath:",
-                c_make_c_string_path_concat(windows_sdk.root_path, "Lib", windows_sdk.version, "um", arch)));
+                c_make_c_string_path_concat(windows_sdk.root_path, "Lib", version_str, "um", arch)));
     }
 }
 
 C_MAKE_DEF bool
-c_make_find_android_ndk(CMakeSoftwarePackage *android_ndk, bool logging)
+c_make_find_android_ndk(CMakeSoftwarePackage *android_ndk)
 {
-    CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
+    bool found = c_make_get_package("android_ndk", android_ndk);
 
-    CMakeString ndk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_NDK"));
-
-    if (!ndk_root_path.count)
+    if (!found)
     {
-        ndk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_NDK_HOME"));
-    }
+        CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
 
-    if (!ndk_root_path.count)
-    {
-        ndk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_NDK_ROOT"));
-    }
+        CMakeString ndk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_NDK"));
 
-    if (!ndk_root_path.count)
-    {
-        CMakeString sdk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_HOME"));
-
-        if (!sdk_root_path.count)
+        if (!ndk_root_path.count)
         {
-            sdk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_SDK_ROOT"));
+            ndk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_NDK_HOME"));
         }
 
-        if (sdk_root_path.count)
+        if (!ndk_root_path.count)
         {
-            const char *sdk_root_path_c = c_make_string_to_c_string_with_memory(temp_memory.memory, sdk_root_path);
+            ndk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_NDK_ROOT"));
+        }
 
-            if (c_make_find_best_software_package(c_make_c_string_path_concat(sdk_root_path_c, "ndk"), CMakeStringLiteral(""), android_ndk))
+        if (ndk_root_path.count)
+        {
+            const char *root_path = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, ndk_root_path);
+
+            CMakeString version_str = c_make_string_split_right_path_separator(&ndk_root_path);
+
+            const char *version = c_make_string_to_c_string_with_memory(temp_memory.memory, version_str);
+
+            CMakeVersion ndk_version;
+
+            if (c_make_parse_version(&version_str, &ndk_version) && (version_str.count == 0))
             {
-                c_make_end_temporary_memory(temp_memory);
-                return true;
+                android_ndk->root_path = root_path;
+                android_ndk->version = ndk_version;
+
+                c_make_config_set("android_ndk_root_path", root_path);
+                c_make_config_set("android_ndk_version", version);
+
+                found = true;
             }
         }
-    }
-
-    if (!ndk_root_path.count)
-    {
-        c_make_end_temporary_memory(temp_memory);
-
-        if (logging)
+        else
         {
-            c_make_log(CMakeLogLevelError, "could not find android ndk; try setting ANDROID_NDK to its path\n");
+            CMakeString sdk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_HOME"));
+
+            if (!sdk_root_path.count)
+            {
+                sdk_root_path = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "ANDROID_SDK_ROOT"));
+            }
+
+            if (sdk_root_path.count)
+            {
+                const char *sdk_root_path_c = c_make_string_to_c_string_with_memory(temp_memory.memory, sdk_root_path);
+                found = c_make_find_package("android_ndk", c_make_c_string_path_concat_with_memory(temp_memory.memory, sdk_root_path_c, "ndk"), CMakeStringLiteral(""), android_ndk);
+            }
         }
 
-        return false;
+        c_make_end_temporary_memory(temp_memory);
     }
 
-    android_ndk->root_path = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, ndk_root_path);
+    if (found)
+    {
+        CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
 
-    // TODO: check if that matches a version string
-    CMakeString ndk_version = c_make_string_split_right_path_separator(&ndk_root_path);
+#if C_MAKE_PLATFORM_WINDOWS
+#  if C_MAKE_ARCHITECTURE_AMD64 || C_MAKE_ARCHITECTURE_AARCH64
+        c_make_config_set_if_not_exists("target_ar",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "windows-x86_64", "bin", "llvm-ar.exe"));
+        c_make_config_set_if_not_exists("target_c_compiler",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "windows-x86_64", "bin", "clang.exe"));
+        c_make_config_set_if_not_exists("target_cpp_compiler",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "windows-x86_64", "bin", "clang++.exe"));
+#  endif
+#elif C_MAKE_PLATFORM_LINUX
+#  if C_MAKE_ARCHITECTURE_AMD64
+        c_make_config_set_if_not_exists("target_ar",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "linux-x86_64", "bin", "llvm-ar"));
+        c_make_config_set_if_not_exists("target_c_compiler",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "linux-x86_64", "bin", "clang"));
+        c_make_config_set_if_not_exists("target_cpp_compiler",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "linux-x86_64", "bin", "clang++"));
+#  elif C_MAKE_ARCHITECTURE_AARCH64
+        c_make_config_set_if_not_exists("target_ar",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "linux-arm64", "bin", "llvm-ar"));
+        c_make_config_set_if_not_exists("target_c_compiler",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "linux-arm64", "bin", "clang"));
+        c_make_config_set_if_not_exists("target_cpp_compiler",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "linux-arm64", "bin", "clang++"));
+#  endif
+#elif C_MAKE_PLATFORM_MACOS
+#  if C_MAKE_ARCHITECTURE_AMD64 || C_MAKE_ARCHITECTURE_AARCH64
+        c_make_config_set_if_not_exists("target_ar",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "darwin-x86_64", "bin", "llvm-ar"));
+        c_make_config_set_if_not_exists("target_c_compiler",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "darwin-x86_64", "bin", "clang"));
+        c_make_config_set_if_not_exists("target_cpp_compiler",
+                                        c_make_c_string_path_concat_with_memory(temp_memory.memory, android_ndk->root_path, "toolchains", "llvm", "prebuilt", "darwin-x86_64", "bin", "clang++"));
+#  endif
+#endif
 
-    android_ndk->version = c_make_string_to_c_string_with_memory(&_c_make_context.public_memory, ndk_version);
+        c_make_end_temporary_memory(temp_memory);
+    }
+    else
+    {
+        c_make_log(CMakeLogLevelError, "could not find android ndk; try setting ANDROID_NDK to its path\n");
+    }
 
-    c_make_end_temporary_memory(temp_memory);
-
-    return true;
+    return found;
 }
 
 C_MAKE_DEF bool
-c_make_find_android_sdk(CMakeAndroidSdk *android_sdk, bool logging)
+c_make_find_android_sdk(CMakeAndroidSdk *android_sdk)
 {
     CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
 
@@ -2966,42 +3222,27 @@ c_make_find_android_sdk(CMakeAndroidSdk *android_sdk, bool logging)
     if (!sdk_root_path.count)
     {
         c_make_end_temporary_memory(temp_memory);
-
-        if (logging)
-        {
-            c_make_log(CMakeLogLevelError, "could not find android sdk; try setting ANDROID_HOME to its path\n");
-        }
-
+        c_make_log(CMakeLogLevelError, "could not find android sdk; try setting ANDROID_HOME to its path\n");
         return false;
     }
 
     const char *sdk_root_path_c = c_make_string_to_c_string_with_memory(temp_memory.memory, sdk_root_path);
 
-    if (!c_make_find_best_software_package(c_make_c_string_path_concat(sdk_root_path_c, "platforms"), CMakeStringLiteral("android-"), &android_sdk->platforms))
+    if (!c_make_find_package("android_platforms", c_make_c_string_path_concat_with_memory(temp_memory.memory, sdk_root_path_c, "platforms"), CMakeStringLiteral("android-"), &android_sdk->platforms))
     {
         c_make_end_temporary_memory(temp_memory);
-
-        if (logging)
-        {
-            c_make_log(CMakeLogLevelError, "could not find a version of platforms in the android sdk path\n");
-        }
-
+        c_make_log(CMakeLogLevelError, "could not find a version of platforms in the android sdk path\n");
         return false;
     }
 
-    if (!c_make_find_best_software_package(c_make_c_string_path_concat(sdk_root_path_c, "build-tools"), CMakeStringLiteral(""), &android_sdk->build_tools))
+    if (!c_make_find_package("android_build_tools", c_make_c_string_path_concat_with_memory(temp_memory.memory, sdk_root_path_c, "build-tools"), CMakeStringLiteral(""), &android_sdk->build_tools))
     {
         c_make_end_temporary_memory(temp_memory);
-
-        if (logging)
-        {
-            c_make_log(CMakeLogLevelError, "could not find a version of build-tools in the android sdk path\n");
-        }
-
+        c_make_log(CMakeLogLevelError, "could not find a version of build-tools in the android sdk path\n");
         return false;
     }
 
-    if (!c_make_find_android_ndk(&android_sdk->ndk, logging))
+    if (!c_make_find_android_ndk(&android_sdk->ndk))
     {
         c_make_end_temporary_memory(temp_memory);
         return false;
@@ -3077,7 +3318,7 @@ c_make_setup_android(bool logging)
 
     CMakeAndroidSdk android_sdk;
 
-    if (!c_make_find_android_sdk(&android_sdk, logging))
+    if (!c_make_find_android_sdk(&android_sdk))
     {
         return false;
     }
@@ -5221,40 +5462,46 @@ c_make_handle_default_commands(CMakeString command, size_t argument_count, CMake
 #else
 
 static const CMakeInfo known_configs[] = {
-    { CMakeStringConstant("android_aapt_executable")     , CMakeStringConstant("Path to the android aapt executable.")                             },
-    { CMakeStringConstant("android_apksigner_executable"), CMakeStringConstant("Path to the android apksigner executable.")                        },
-    { CMakeStringConstant("android_d8_executable")       , CMakeStringConstant("Path to the android d8 executable.")                               },
-    { CMakeStringConstant("android_platform_jar")        , CMakeStringConstant("Path to the android platforms 'android.jar'.")                     },
-    { CMakeStringConstant("android_zipalign_executable") , CMakeStringConstant("Path to the android zipalign executable.")                         },
-    { CMakeStringConstant("build_type")                  , CMakeStringConstant("Build type. Either 'debug', 'reldebug' or 'release'.\n"
-                                                                               "Default: 'debug'")                                                 },
-    { CMakeStringConstant("host_ar")                     , CMakeStringConstant("Path to or name of the host archive/library program.")             },
-    { CMakeStringConstant("host_c_compiler")             , CMakeStringConstant("Path to or name of the host c compiler.")                          },
-    { CMakeStringConstant("host_cpp_compiler")           , CMakeStringConstant("Path to or name of the host c++ compiler.")                        },
-    { CMakeStringConstant("install_prefix")              , CMakeStringConstant("Install prefix. Defaults to '/usr/local'.")                        },
-    { CMakeStringConstant("java_jar_executable")         , CMakeStringConstant("Path to the java jar executable.")                                 },
-    { CMakeStringConstant("java_jarsigner_executable")   , CMakeStringConstant("Path to the java jarsigner executable.")                           },
-    { CMakeStringConstant("java_javac_executable")       , CMakeStringConstant("Path to the java compiler (javac).")                               },
-    { CMakeStringConstant("java_keytool_executable")     , CMakeStringConstant("Path to the java keytool executable.")                             },
-    { CMakeStringConstant("pkg_config_executable")       , CMakeStringConstant("Path to the pkg-config executable.")                               },
-    { CMakeStringConstant("target_architecture")         , CMakeStringConstant("Architecture of the target. Either 'amd64', 'aarch64',\n"
-                                                                               "'riscv64', 'wasm32' or 'wasm64'. The default is the\n"
-                                                                               "host architecture.")                                               },
-    { CMakeStringConstant("target_ar")                   , CMakeStringConstant("Path to or name of the target archive/library program.")           },
-    { CMakeStringConstant("target_c_compiler")           , CMakeStringConstant("Path to or name of the target c compiler.")                        },
-    { CMakeStringConstant("target_c_flags")              , CMakeStringConstant("Flags for the target c build.")                                    },
-    { CMakeStringConstant("target_cpp_compiler")         , CMakeStringConstant("Path to or name of the target c++ compiler.")                      },
-    { CMakeStringConstant("target_cpp_flags")            , CMakeStringConstant("Flags for the target c++ build.")                                  },
-    { CMakeStringConstant("target_platform")             , CMakeStringConstant("Platform of the target. Either 'android', 'freebsd',\n"
-                                                                               "'windows', 'linux', 'macos' or 'web'. The default is\n"
-                                                                               "the host platform.")                                               },
-    { CMakeStringConstant("visual_studio_root_path")     , CMakeStringConstant("Path to the visual studio install. This should be the directory\n"
-                                                                               "in which you find 'VC\\Tools\\MSVC\\<version>'.\n")                },
-    { CMakeStringConstant("visual_studio_version")       , CMakeStringConstant("The version of the visual studio install.")                        },
-    { CMakeStringConstant("windows_rc_executable")       , CMakeStringConstant("Path to the windows resource compiler executable.")                },
-    { CMakeStringConstant("windows_sdk_root_path")       , CMakeStringConstant("Path to the windows sdk. This should be the directory\n"
-                                                                               "in which you find 'bin', 'Include' and 'Lib'.")                    },
-    { CMakeStringConstant("windows_sdk_version")         , CMakeStringConstant("The version of the windows sdk.")                                  },
+    { CMakeStringConstant("android_aapt_executable")      , CMakeStringConstant("Path to the android aapt executable.")                             },
+    { CMakeStringConstant("android_apksigner_executable") , CMakeStringConstant("Path to the android apksigner executable.")                        },
+    { CMakeStringConstant("android_build_tools_root_path"), CMakeStringConstant("Path to the android sdk build tools.")                             },
+    { CMakeStringConstant("android_build_tools_version")  , CMakeStringConstant("The version of the android sdk build tools.")                      },
+    { CMakeStringConstant("android_d8_executable")        , CMakeStringConstant("Path to the android d8 executable.")                               },
+    { CMakeStringConstant("android_ndk_root_path")        , CMakeStringConstant("Path to the android ndk.")                                         },
+    { CMakeStringConstant("android_ndk_version")          , CMakeStringConstant("The version of the android ndk.")                                  },
+    { CMakeStringConstant("android_platform_jar")         , CMakeStringConstant("Path to the android platforms 'android.jar'.")                     },
+    { CMakeStringConstant("android_platforms_root_path")  , CMakeStringConstant("Path to the android sdk platforms.")                               },
+    { CMakeStringConstant("android_platforms_version")    , CMakeStringConstant("The version of the android sdk platforms.")                        },
+    { CMakeStringConstant("android_zipalign_executable")  , CMakeStringConstant("Path to the android zipalign executable.")                         },
+    { CMakeStringConstant("build_type")                   , CMakeStringConstant("Build type. Either 'debug', 'reldebug' or 'release'.\n"
+                                                                                "Default: 'debug'")                                                 },
+    { CMakeStringConstant("host_ar")                      , CMakeStringConstant("Path to or name of the host archive/library program.")             },
+    { CMakeStringConstant("host_c_compiler")              , CMakeStringConstant("Path to or name of the host c compiler.")                          },
+    { CMakeStringConstant("host_cpp_compiler")            , CMakeStringConstant("Path to or name of the host c++ compiler.")                        },
+    { CMakeStringConstant("install_prefix")               , CMakeStringConstant("Install prefix. Defaults to '/usr/local'.")                        },
+    { CMakeStringConstant("java_jar_executable")          , CMakeStringConstant("Path to the java jar executable.")                                 },
+    { CMakeStringConstant("java_jarsigner_executable")    , CMakeStringConstant("Path to the java jarsigner executable.")                           },
+    { CMakeStringConstant("java_javac_executable")        , CMakeStringConstant("Path to the java compiler (javac).")                               },
+    { CMakeStringConstant("java_keytool_executable")      , CMakeStringConstant("Path to the java keytool executable.")                             },
+    { CMakeStringConstant("pkg_config_executable")        , CMakeStringConstant("Path to the pkg-config executable.")                               },
+    { CMakeStringConstant("target_architecture")          , CMakeStringConstant("Architecture of the target. Either 'amd64', 'aarch64',\n"
+                                                                                "'riscv64', 'wasm32' or 'wasm64'. The default is the\n"
+                                                                                "host architecture.")                                               },
+    { CMakeStringConstant("target_ar")                    , CMakeStringConstant("Path to or name of the target archive/library program.")           },
+    { CMakeStringConstant("target_c_compiler")            , CMakeStringConstant("Path to or name of the target c compiler.")                        },
+    { CMakeStringConstant("target_c_flags")               , CMakeStringConstant("Flags for the target c build.")                                    },
+    { CMakeStringConstant("target_cpp_compiler")          , CMakeStringConstant("Path to or name of the target c++ compiler.")                      },
+    { CMakeStringConstant("target_cpp_flags")             , CMakeStringConstant("Flags for the target c++ build.")                                  },
+    { CMakeStringConstant("target_platform")              , CMakeStringConstant("Platform of the target. Either 'android', 'freebsd',\n"
+                                                                                "'windows', 'linux', 'macos' or 'web'. The default is\n"
+                                                                                "the host platform.")                                               },
+    { CMakeStringConstant("visual_studio_root_path")      , CMakeStringConstant("Path to the visual studio install. This should be the directory\n"
+                                                                                "in which you find 'VC\\Tools\\MSVC\\<version>'.\n")                },
+    { CMakeStringConstant("visual_studio_version")        , CMakeStringConstant("The version of the visual studio install.")                        },
+    { CMakeStringConstant("windows_sdk_rc_executable")    , CMakeStringConstant("Path to the windows resource compiler executable.")                },
+    { CMakeStringConstant("windows_sdk_root_path")        , CMakeStringConstant("Path to the windows sdk. This should be the directory\n"
+                                                                                "in which you find 'bin', 'Include' and 'Lib'.")                    },
+    { CMakeStringConstant("windows_sdk_version")          , CMakeStringConstant("The version of the windows sdk.")                                  },
 };
 
 static bool
@@ -5811,6 +6058,13 @@ int main(int argument_count, char **arguments)
         char *c_make_temp_file = c_make_c_string_concat(c_make_executable_file, ".orig");
         c_make_rename_file(c_make_executable_file, c_make_temp_file);
 
+#if C_MAKE_PLATFORM_WINDOWS
+        CMakeSoftwarePackage visual_studio, windows_sdk;
+
+        c_make_find_visual_studio(&visual_studio);
+        c_make_find_windows_sdk(&windows_sdk);
+#endif
+
 #ifdef __cplusplus
         const char *compiler = c_make_get_host_cpp_compiler();
 #else
@@ -5878,60 +6132,15 @@ int main(int argument_count, char **arguments)
             return 2;
         }
 
-        c_make_config_set_if_not_exists("target_platform", c_make_get_platform_name(c_make_get_host_platform()));
-        c_make_config_set_if_not_exists("target_architecture", c_make_get_architecture_name(c_make_get_host_architecture()));
-        c_make_config_set_if_not_exists("build_type", "debug");
+        c_make_config_set("target_platform", c_make_get_platform_name(c_make_get_host_platform()));
+        c_make_config_set("target_architecture", c_make_get_architecture_name(c_make_get_host_architecture()));
+        c_make_config_set("build_type", "debug");
         // TODO: set to something different for windows
-        c_make_config_set_if_not_exists("install_prefix", "/usr/local");
+        c_make_config_set("install_prefix", "/usr/local");
 
         c_make_set_program_status(CMakeProgramStateWorking);
 
         temp_memory = c_make_begin_temporary_memory(0, 0);
-
-#if C_MAKE_PLATFORM_WINDOWS
-        CMakeString VCToolsVersion = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "VCToolsVersion"));
-        CMakeString VCToolsInstallDir = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "VCToolsInstallDir"));
-
-        if (VCToolsVersion.count && VCToolsInstallDir.count)
-        {
-            while (VCToolsInstallDir.count)
-            {
-                CMakeString directory = c_make_string_split_right_path_separator(&VCToolsInstallDir);
-
-                if (c_make_strings_are_equal(directory, CMakeStringLiteral("VC")))
-                {
-                    break;
-                }
-            }
-
-            c_make_config_set("visual_studio_version", c_make_string_to_c_string_with_memory(temp_memory.memory, VCToolsVersion));
-            c_make_config_set("visual_studio_root_path", c_make_string_to_c_string_with_memory(temp_memory.memory, VCToolsInstallDir));
-        }
-
-        CMakeString WindowsSDKVersion = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "WindowsSDKVersion"));
-        CMakeString WindowsSdkBinPath = c_make_string_trim(c_make_get_environment_variable(temp_memory.memory, "WindowsSdkBinPath"));
-
-        if (WindowsSDKVersion.count && (WindowsSDKVersion.data[WindowsSDKVersion.count - 1] == '\\'))
-        {
-            WindowsSDKVersion.count -= 1;
-        }
-
-        if (WindowsSDKVersion.count && WindowsSdkBinPath.count)
-        {
-            while (WindowsSdkBinPath.count)
-            {
-                CMakeString directory = c_make_string_split_right_path_separator(&WindowsSdkBinPath);
-
-                if (c_make_strings_are_equal(directory, CMakeStringLiteral("bin")))
-                {
-                    break;
-                }
-            }
-
-            c_make_config_set("windows_sdk_version", c_make_string_to_c_string_with_memory(temp_memory.memory, WindowsSDKVersion));
-            c_make_config_set("windows_sdk_root_path", c_make_string_to_c_string_with_memory(temp_memory.memory, WindowsSdkBinPath));
-        }
-#endif
 
         CMakeString ARCH = c_make_get_environment_variable(temp_memory.memory, "ARCH");
 
@@ -6130,68 +6339,19 @@ int main(int argument_count, char **arguments)
             }
             else if (c_make_get_target_platform() == CMakePlatformAndroid)
             {
-                size_t public_used = c_make_memory_get_used(&_c_make_context.public_memory);
-
                 CMakeSoftwarePackage android_ndk;
-
-                if (c_make_find_android_ndk(&android_ndk, true))
-                {
-                    const char *host_tag = "";
-
-                    switch (c_make_get_host_platform())
-                    {
-                        case CMakePlatformAndroid: break;
-                        case CMakePlatformFreeBsd: break;
-                        case CMakePlatformWindows: host_tag = "windows-x86_64"; break; // TODO: this is only for x86_64 hosts
-                        case CMakePlatformLinux:   host_tag = "linux-x86_64";   break; // TODO: this is only for x86_64 hosts
-                        case CMakePlatformMacOs:   host_tag = "darwin-x86_64";  break; // This is for both x86_64 and aarch64 hosts
-                        case CMakePlatformWeb:     break;
-                    }
-
-                    const char *toolchain_path = c_make_c_string_path_concat(android_ndk.root_path, "toolchains", "llvm", "prebuilt", host_tag);
-
-                    CMakeConfigValue target_ar = c_make_config_get("target_ar");
-
-                    if (!target_ar.is_valid)
-                    {
-                        c_make_config_set("target_ar", c_make_c_string_path_concat(toolchain_path, "bin", "llvm-ar"));
-                    }
-
-                    CMakeConfigValue target_c_compiler = c_make_config_get("target_c_compiler");
-
-                    if (!target_c_compiler.is_valid)
-                    {
-                        c_make_config_set("target_c_compiler", c_make_c_string_path_concat(toolchain_path, "bin", "clang"));
-                    }
-
-                    CMakeConfigValue target_cpp_compiler = c_make_config_get("target_cpp_compiler");
-
-                    if (!target_cpp_compiler.is_valid)
-                    {
-                        c_make_config_set("target_cpp_compiler", c_make_c_string_path_concat(toolchain_path, "bin", "clang++"));
-                    }
-                }
-
-                c_make_memory_set_used(&_c_make_context.public_memory, public_used);
+                c_make_find_android_ndk(&android_ndk);
             }
         }
 
-#if C_MAKE_PLATFORM_WINDOWS
-        CMakeSoftwarePackage windows_sdk;
-
-        if (c_make_get_windows_sdk(&windows_sdk))
-        {
-#  if C_MAKE_ARCHITECTURE_AMD64
-            c_make_config_set("windows_rc_executable",
-                              c_make_c_string_path_concat_with_memory(temp_memory.memory, windows_sdk.root_path, "bin", windows_sdk.version, "x64", "rc.exe"));
-#  elif C_MAKE_ARCHITECTURE_AARCH64
-            c_make_config_set("windows_rc_executable",
-                              c_make_c_string_path_concat_with_memory(temp_memory.memory, windows_sdk.root_path, "bin", windows_sdk.version, "arm64", "rc.exe"));
-#  endif
-        }
-#endif
-
         c_make_end_temporary_memory(temp_memory);
+
+#if C_MAKE_PLATFORM_WINDOWS
+        CMakeSoftwarePackage visual_studio, windows_sdk;
+
+        c_make_find_visual_studio(&visual_studio);
+        c_make_find_windows_sdk(&windows_sdk);
+#endif
 
         _c_make_entry_(command, 0, 0);
 
@@ -6424,7 +6584,8 @@ int main(int argument_count, char **arguments)
 #    define get_target_cpp_flags c_make_get_target_cpp_flags
 #    define get_pkg_config c_make_get_pkg_config
 #    define pkg_config_find_package c_make_pkg_config_find_package
-#    define find_best_software_package c_make_find_best_software_package
+#    define find_package c_make_find_package
+#    define get_package c_make_get_package
 #    define find_visual_studio c_make_find_visual_studio
 #    define find_windows_sdk c_make_find_windows_sdk
 #    define get_visual_studio c_make_get_visual_studio
