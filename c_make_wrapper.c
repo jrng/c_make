@@ -22,7 +22,7 @@ int main(int argument_count, char **arguments)
 
     char *c_make_include_path = 0;
 
-    Command command = { 0 };
+    Command command = CommandInit;
 
     if (!file_exists(c_make_executable_file))
     {
@@ -76,7 +76,7 @@ int main(int argument_count, char **arguments)
 
                 size_t memory_saved = memory_save();
 
-                String source_content = { 0 };
+                String source_content = StringEmpty;
 
                 if (read_entire_file(c_make_source_file, &source_content))
                 {
