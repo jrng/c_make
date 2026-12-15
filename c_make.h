@@ -177,6 +177,7 @@ C_MAKE_ENTRY(command, argument_count, arguments)
 #  include <windows.h>
 
 #  define CMakeNewLine "\r\n"
+#  define CMakeIfWindows(expr) expr
 
 typedef HANDLE CMakeProcessId;
 
@@ -188,6 +189,7 @@ typedef HANDLE CMakeProcessId;
 #  include <sys/wait.h>
 
 #  define CMakeNewLine "\n"
+#  define CMakeIfWindows(expr)
 
 typedef pid_t CMakeProcessId;
 
@@ -2165,11 +2167,7 @@ c_make_get_host_ar(void)
     else
     {
 #if C_MAKE_PLATFORM_WINDOWS
-#  ifdef __MINGW32__
-        result = "x86_64-w64-mingw32-ar";
-#  else
         result = "lib.exe";
-#  endif
 #elif C_MAKE_PLATFORM_ANDROID || C_MAKE_PLATFORM_LINUX
         result = "ar";
 #elif C_MAKE_PLATFORM_FREEBSD || C_MAKE_PLATFORM_MACOS
@@ -2223,11 +2221,7 @@ c_make_get_host_c_compiler(void)
     else
     {
 #if C_MAKE_PLATFORM_WINDOWS
-#  ifdef __MINGW32__
-        result = "x86_64-w64-mingw32-gcc";
-#  else
         result = "cl.exe";
-#  endif
 #elif C_MAKE_PLATFORM_ANDROID || C_MAKE_PLATFORM_LINUX
         result = "cc";
 #elif C_MAKE_PLATFORM_FREEBSD || C_MAKE_PLATFORM_MACOS
@@ -2295,11 +2289,7 @@ c_make_get_host_cpp_compiler(void)
     else
     {
 #if C_MAKE_PLATFORM_WINDOWS
-#  ifdef __MINGW32__
-        result = "x86_64-w64-mingw32-g++";
-#  else
         result = "cl.exe";
-#  endif
 #elif C_MAKE_PLATFORM_ANDROID || C_MAKE_PLATFORM_LINUX
         result = "c++";
 #elif C_MAKE_PLATFORM_FREEBSD || C_MAKE_PLATFORM_MACOS
@@ -3256,31 +3246,19 @@ c_make_find_android_sdk(CMakeAndroidSdk *android_sdk)
 C_MAKE_DEF const char *
 c_make_get_android_aapt(void)
 {
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    return c_make_get_executable("android_aapt_executable", "aapt.exe");
-#else
-    return c_make_get_executable("android_aapt_executable", "aapt");
-#endif
+    return c_make_get_executable("android_aapt_executable", "aapt" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF const char *
 c_make_get_android_apksigner(void)
 {
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    return c_make_get_executable("android_apksigner_executable", "apksigner.bat");
-#else
-    return c_make_get_executable("android_apksigner_executable", "apksigner");
-#endif
+    return c_make_get_executable("android_apksigner_executable", "apksigner" CMakeIfWindows(".bat"));
 }
 
 C_MAKE_DEF const char *
 c_make_get_android_d8(void)
 {
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    return c_make_get_executable("android_d8_executable", "d8.exe");
-#else
-    return c_make_get_executable("android_d8_executable", "d8");
-#endif
+    return c_make_get_executable("android_d8_executable", "d8" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF const char *
@@ -3301,11 +3279,7 @@ c_make_get_android_platform_jar(void)
 C_MAKE_DEF const char *
 c_make_get_android_zipalign(void)
 {
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    return c_make_get_executable("android_zipalign_executable", "zipalign.exe");
-#else
-    return c_make_get_executable("android_zipalign_executable", "zipalign");
-#endif
+    return c_make_get_executable("android_zipalign_executable", "zipalign" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF bool
@@ -3325,31 +3299,19 @@ c_make_setup_android(bool logging)
 
     CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(0, 0);
 
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    const char *android_aapt_executable_name      = "aapt.exe";
-    const char *android_apksigner_executable_name = "apksigner.bat";
-    const char *android_d8_executable_name        = "d8.exe";
-    const char *android_zipalign_executable_name  = "zipalign.exe";
-#else
-    const char *android_aapt_executable_name      = "aapt";
-    const char *android_apksigner_executable_name = "apksigner";
-    const char *android_d8_executable_name        = "d8";
-    const char *android_zipalign_executable_name  = "zipalign";
-#endif
-
-    const char *android_aapt_executable      = c_make_c_string_path_concat_with_memory(temp_memory.memory, android_sdk.build_tools.root_path, android_aapt_executable_name);
+    const char *android_aapt_executable      = c_make_c_string_path_concat_with_memory(temp_memory.memory, android_sdk.build_tools.root_path, "aapt" CMakeIfWindows(".exe"));
     // 'apksigner' got introduced with build-tools >= 24.0.3
-    const char *android_apksigner_executable = c_make_c_string_path_concat_with_memory(temp_memory.memory, android_sdk.build_tools.root_path, android_apksigner_executable_name);
+    const char *android_apksigner_executable = c_make_c_string_path_concat_with_memory(temp_memory.memory, android_sdk.build_tools.root_path, "apksigner" CMakeIfWindows(".bat"));
     // 'd8' got introduced with build-tools >= 28.0.1
-    const char *android_d8_executable        = c_make_c_string_path_concat_with_memory(temp_memory.memory, android_sdk.build_tools.root_path, android_d8_executable_name);
+    const char *android_d8_executable        = c_make_c_string_path_concat_with_memory(temp_memory.memory, android_sdk.build_tools.root_path, "d8" CMakeIfWindows(".exe"));
+    const char *android_zipalign_executable  = c_make_c_string_path_concat_with_memory(temp_memory.memory, android_sdk.build_tools.root_path, "zipalign" CMakeIfWindows(".exe"));
     const char *android_platform_jar         = c_make_c_string_path_concat_with_memory(temp_memory.memory, android_sdk.platforms.root_path, "android.jar");
-    const char *android_zipalign_executable  = c_make_c_string_path_concat_with_memory(temp_memory.memory, android_sdk.build_tools.root_path, android_zipalign_executable_name);
 
     c_make_config_set("android_aapt_executable", android_aapt_executable);
     c_make_config_set("android_apksigner_executable", android_apksigner_executable);
     c_make_config_set("android_d8_executable", android_d8_executable);
-    c_make_config_set("android_platform_jar", android_platform_jar);
     c_make_config_set("android_zipalign_executable", android_zipalign_executable);
+    c_make_config_set("android_platform_jar", android_platform_jar);
 
     c_make_end_temporary_memory(temp_memory);
 
@@ -3359,41 +3321,25 @@ c_make_setup_android(bool logging)
 C_MAKE_DEF const char *
 c_make_get_java_jar(void)
 {
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    return c_make_get_executable("java_jar_executable", "jar.exe");
-#else
-    return c_make_get_executable("java_jar_executable", "jar");
-#endif
+    return c_make_get_executable("java_jar_executable", "jar" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF const char *
 c_make_get_java_jarsigner(void)
 {
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    return c_make_get_executable("java_jarsigner_executable", "jarsigner.exe");
-#else
-    return c_make_get_executable("java_jarsigner_executable", "jarsigner");
-#endif
+    return c_make_get_executable("java_jar_executable", "jarsigner" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF const char *
 c_make_get_java_javac(void)
 {
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    return c_make_get_executable("java_javac_executable", "javac.exe");
-#else
-    return c_make_get_executable("java_javac_executable", "javac");
-#endif
+    return c_make_get_executable("java_jar_executable", "javac" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF const char *
 c_make_get_java_keytool(void)
 {
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    return c_make_get_executable("java_keytool_executable", "keytool.exe");
-#else
-    return c_make_get_executable("java_keytool_executable", "keytool");
-#endif
+    return c_make_get_executable("java_jar_executable", "keytool" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF bool
@@ -3495,36 +3441,21 @@ c_make_setup_java(bool logging)
         }
     }
 
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    const char *java_jar_executable_name       = "jar.exe";
-    const char *java_jarsigner_executable_name = "jarsigner.exe";
-    const char *java_javac_executable_name     = "javac.exe";
-    const char *java_keytool_executable_name   = "keytool.exe";
-#else
-    const char *java_jar_executable_name       = "jar";
-    const char *java_jarsigner_executable_name = "jarsigner";
-    const char *java_javac_executable_name     = "javac";
-    const char *java_keytool_executable_name   = "keytool";
-#endif
-
-    const char *java_jar_executable       = 0;
-    const char *java_jarsigner_executable = 0;
-    const char *java_javac_executable     = 0;
-    const char *java_keytool_executable   = 0;
+    const char *java_jar_executable, *java_jarsigner_executable, *java_javac_executable, *java_keytool_executable;
 
     if (java_root_path)
     {
-        java_jar_executable = c_make_c_string_path_concat(java_root_path, "bin", java_jar_executable_name);
-        java_jarsigner_executable = c_make_c_string_path_concat(java_root_path, "bin", java_jarsigner_executable_name);
-        java_javac_executable = c_make_c_string_path_concat(java_root_path, "bin", java_javac_executable_name);
-        java_keytool_executable = c_make_c_string_path_concat(java_root_path, "bin", java_keytool_executable_name);
+        java_jar_executable       = c_make_c_string_path_concat(java_root_path, "bin", "jar" CMakeIfWindows(".exe"));
+        java_jarsigner_executable = c_make_c_string_path_concat(java_root_path, "bin", "jarsigner" CMakeIfWindows(".exe"));
+        java_javac_executable     = c_make_c_string_path_concat(java_root_path, "bin", "javac" CMakeIfWindows(".exe"));
+        java_keytool_executable   = c_make_c_string_path_concat(java_root_path, "bin", "keytool" CMakeIfWindows(".exe"));
     }
     else
     {
-        java_jar_executable = c_make_find_program(java_jar_executable_name);
-        java_jarsigner_executable = c_make_find_program(java_jarsigner_executable_name);
-        java_javac_executable = c_make_find_program(java_javac_executable_name);
-        java_keytool_executable = c_make_find_program(java_keytool_executable_name);
+        java_jar_executable       = c_make_find_program("jar" CMakeIfWindows(".exe"));
+        java_jarsigner_executable = c_make_find_program("jarsigner" CMakeIfWindows(".exe"));
+        java_javac_executable     = c_make_find_program("javac" CMakeIfWindows(".exe"));
+        java_keytool_executable   = c_make_find_program("keytool" CMakeIfWindows(".exe"));
     }
 
     if(!java_jar_executable || !java_jarsigner_executable ||
@@ -4498,11 +4429,7 @@ c_make_download_file(const char *target_file_name, const char *url)
 
     c_make_log(CMakeLogLevelInfo, "download '%" CMakeStringFmt "'\n", CMakeStringArg(file_name));
 
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    const char *curl = c_make_get_executable("curl_executable", "curl.exe");
-#else
-    const char *curl = c_make_get_executable("curl_executable", "curl");
-#endif
+    const char *curl = c_make_get_executable("curl_executable", "curl" CMakeIfWindows(".exe"));
 
     if (!curl)
     {
@@ -4523,11 +4450,7 @@ c_make_extract_archive(const char *target_directory, const char *archive)
 
     c_make_log(CMakeLogLevelInfo, "extract '%" CMakeStringFmt "'\n", CMakeStringArg(file_name));
 
-#if C_MAKE_PLATFORM_WINDOWS && !defined(__MINGW32__)
-    const char *tar = c_make_get_executable("tar_executable", "tar.exe");
-#else
-    const char *tar = c_make_get_executable("tar_executable", "tar");
-#endif
+    const char *tar = c_make_get_executable("tar_executable", "tar" CMakeIfWindows(".exe"));
 
     if (!tar)
     {
@@ -6035,11 +5958,7 @@ int main(int argument_count, char **arguments)
         }
     }
 
-#if C_MAKE_PLATFORM_WINDOWS
-    const char *c_make_executable_file = "c_make.exe";
-#else
-    const char *c_make_executable_file = "c_make";
-#endif
+    const char *c_make_executable_file = "c_make" CMakeIfWindows(".exe");
 #ifdef __cplusplus
     const char *c_make_source_file = "c_make.cpp";
 #else
@@ -6489,6 +6408,7 @@ int main(int argument_count, char **arguments)
 #    define c_string_path_concat_with_memory c_make_c_string_path_concat_with_memory
 #    define command_append c_make_command_append
 #    define NewLine CMakeNewLine
+#    define IfWindows CMakeIfWindows
 #    define ProcessId CMakeProcessId
 #    define InvalidProcessId CMakeInvalidProcessId
 #    define ProgramState CMakeProgramState
