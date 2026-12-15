@@ -3327,19 +3327,19 @@ c_make_get_java_jar(void)
 C_MAKE_DEF const char *
 c_make_get_java_jarsigner(void)
 {
-    return c_make_get_executable("java_jar_executable", "jarsigner" CMakeIfWindows(".exe"));
+    return c_make_get_executable("java_jarsigner_executable", "jarsigner" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF const char *
 c_make_get_java_javac(void)
 {
-    return c_make_get_executable("java_jar_executable", "javac" CMakeIfWindows(".exe"));
+    return c_make_get_executable("java_javac_executable", "javac" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF const char *
 c_make_get_java_keytool(void)
 {
-    return c_make_get_executable("java_jar_executable", "keytool" CMakeIfWindows(".exe"));
+    return c_make_get_executable("java_keytool_executable", "keytool" CMakeIfWindows(".exe"));
 }
 
 C_MAKE_DEF bool
