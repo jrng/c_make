@@ -2,6 +2,7 @@
 /c_make
 /c_make.exe
 /c_make.obj
+/c_make.dSYM
 
 # macos attribute files
 .DS_Store
