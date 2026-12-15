@@ -626,6 +626,8 @@ C_MAKE_DEF void c_make_command_append_msvc_linker_flags(CMakeCommand *command, C
 
 C_MAKE_DEF bool c_make_find_android_ndk(CMakeSoftwarePackage *android_ndk);
 C_MAKE_DEF bool c_make_find_android_sdk(CMakeAndroidSdk *android_sdk);
+C_MAKE_DEF bool c_make_get_android_ndk(CMakeSoftwarePackage *android_ndk);
+C_MAKE_DEF bool c_make_get_android_sdk(CMakeAndroidSdk *android_sdk);
 
 C_MAKE_DEF const char *c_make_get_android_aapt(void);
 C_MAKE_DEF const char *c_make_get_android_apksigner(void);
@@ -3241,6 +3243,20 @@ c_make_find_android_sdk(CMakeAndroidSdk *android_sdk)
     c_make_end_temporary_memory(temp_memory);
 
     return true;
+}
+
+C_MAKE_DEF bool
+c_make_get_android_ndk(CMakeSoftwarePackage *android_ndk)
+{
+    return c_make_get_package("android_ndk", android_ndk);
+}
+
+C_MAKE_DEF bool
+c_make_get_android_sdk(CMakeAndroidSdk *android_sdk)
+{
+    return c_make_get_package("android_platforms", &android_sdk->platforms) &&
+           c_make_get_package("android_build_tools", &android_sdk->build_tools) &&
+           c_make_get_package("android_ndk", &android_sdk->ndk);
 }
 
 C_MAKE_DEF const char *
@@ -6516,6 +6532,8 @@ int main(int argument_count, char **arguments)
 #    define command_append_msvc_linker_flags c_make_command_append_msvc_linker_flags
 #    define find_android_ndk c_make_find_android_ndk
 #    define find_android_sdk c_make_find_android_sdk
+#    define get_android_ndk c_make_get_android_ndk
+#    define get_android_sdk c_make_get_android_sdk
 #    define get_android_aapt c_make_get_android_aapt
 #    define get_android_apksigner c_make_get_android_apksigner
 #    define get_android_d8 c_make_get_android_d8
