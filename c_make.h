@@ -677,6 +677,7 @@ C_MAKE_DEF bool c_make_c_string_path_is_absolute(const char *path);
 C_MAKE_DEF bool c_make_has_slash_or_backslash(const char *path);
 C_MAKE_DEF CMakeString c_make_get_environment_variable(CMakeMemory *memory, const char *variable_name);
 C_MAKE_DEF CMakeString c_make_get_current_working_directory(CMakeMemory *memory);
+C_MAKE_DEF CMakeString c_make_get_real_path(CMakeMemory *memory, CMakeString path);
 C_MAKE_DEF const char *c_make_find_program_with_memory(CMakeMemory *memory, const char *program_name);
 C_MAKE_DEF const char *c_make_get_executable(const char *config_name, const char *fallback_executable);
 
@@ -4602,9 +4603,58 @@ c_make_get_current_working_directory(CMakeMemory *memory)
     {
         result = c_make_copy_string(memory, CMakeCString(buffer));
     }
-#  endif
+#endif
 
     c_make_end_temporary_memory(temp_memory);
+
+    return result;
+}
+
+C_MAKE_DEF CMakeString
+c_make_get_real_path(CMakeMemory *memory, CMakeString path)
+{
+    CMakeString result = CMakeStringEmpty;
+
+    if (c_make_strings_are_equal(path, CMakeStringLiteral("~")) ||
+        c_make_string_starts_with(path, CMakeStringLiteral("~/")) ||
+        c_make_string_starts_with(path, CMakeStringLiteral("~\\")))
+    {
+        CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(1, &memory);
+
+        CMakeString home_directory;
+
+#if C_MAKE_PLATFORM_WINDOWS
+        home_directory = c_make_get_environment_variable(temp_memory.memory, "USERPROFILE");
+
+        if (!home_directory.count)
+#endif
+        {
+            home_directory = c_make_get_environment_variable(temp_memory.memory, "HOME");
+        }
+
+        if (home_directory.count)
+        {
+            path.count -= 1;
+            path.data  += 1;
+
+            result = c_make_string_path_concat_with_memory(memory, home_directory, path);
+        }
+
+        c_make_end_temporary_memory(temp_memory);
+    }
+    else if (!c_make_string_path_is_absolute(path))
+    {
+        CMakeTemporaryMemory temp_memory = c_make_begin_temporary_memory(1, &memory);
+
+        CMakeString working_directory = c_make_get_current_working_directory(temp_memory.memory);
+        result = c_make_string_path_concat_with_memory(memory, working_directory, path);
+
+        c_make_end_temporary_memory(temp_memory);
+    }
+    else
+    {
+        result = c_make_copy_string(memory, path);
+    }
 
     return result;
 }
@@ -6578,6 +6628,7 @@ int main(int argument_count, char **arguments)
 #    define has_slash_or_backslash c_make_has_slash_or_backslash
 #    define get_environment_variable c_make_get_environment_variable
 #    define get_current_working_directory c_make_get_current_working_directory
+#    define get_real_path c_make_get_real_path
 #    define find_program c_make_find_program
 #    define find_program_with_memory c_make_find_program_with_memory
 #    define get_executable c_make_get_executable
